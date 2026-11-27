@@ -13,15 +13,17 @@ def require_clean(root):
         raise SystemExit(f"{root}: uncommitted changes; commit or stash them first")
 
 
-def open(root, branch, title, body):
+def open(root, branch, title, body, labels=()):
     """Commits every change in ROOT to a new BRANCH off HEAD (message = title + body, the pull request's payload),
-    switches back, and opens the pull request. Without a git remote it stops after the commit and prints so."""
+    switches back, and opens the pull request with LABELS. Without a git remote it stops after the commit and prints
+    so."""
     git(root, "switch", "-q", "-c", branch)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", f"{title}\n\n{body}")
-    git(root, "switch", "-q", "-")
+    git(root, "commit", "-q", "--cleanup=verbatim", "-m", f"{title}\n\n{body}")  # the payload, byte for byte
+    git(root, "checkout", "-q", "-")  # not `switch -`: HEAD may have been detached
     if not git(root, "remote").strip():
         print(f"{branch}: committed; no git remote, skipped gh pr create")
         return
     git(root, "push", "-q", "-u", "origin", branch)
-    subprocess.run(["gh", "pr", "create", "--head", branch, "--title", title, "--body", body], cwd=root, check=True)
+    subprocess.run(["gh", "pr", "create", "--head", branch, "--title", title, "--body", body,
+                    *(arg for label in labels for arg in ("--label", label))], cwd=root, check=True)
