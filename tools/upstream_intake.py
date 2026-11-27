@@ -20,20 +20,16 @@ import sys
 import pull_request
 from pull_request import git
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "publisher"))  # snapshots.py
+from snapshots import OPERATING_SYSTEMS, newest
+
 UPSTREAM_GAMEDATA = "configs/addons/counterstrikesharp/gamedata/gamedata.json"
-OPERATING_SYSTEMS = ("linux", "windows")
 MISSING = object()
 
 
 def newest_snapshots(root):
     """{os: path} of the newest SourceRevision's snapshot per OS (SourceRevisions only grow)."""
-    builds = sorted((p for p in (root / "snapshots").iterdir() if p.name.isdigit()), key=lambda p: int(p.name))
-    newest = {}
-    for build in builds:
-        for os_name in OPERATING_SYSTEMS:
-            if (build / f"{os_name}.json").exists():
-                newest[os_name] = build / f"{os_name}.json"
-    return newest
+    return {os_name: path for os_name in OPERATING_SYSTEMS if (path := newest(root, os_name))}
 
 
 def differences(upstream, ours, path=()):

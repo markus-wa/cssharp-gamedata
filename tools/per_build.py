@@ -49,6 +49,9 @@ import tempfile
 import pull_request
 from pull_request import git
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "publisher"))  # snapshots.py
+from snapshots import builds
+
 HOME = pathlib.Path.home()
 NO_CHANGE = "no change"
 GAMEDATA = "gamedata"
@@ -196,10 +199,10 @@ def proposed(data_repo, rev):
 def carry_forward(run):
     """snapshots/<rev>/ = the newest older snapshot (byte copy) with this build's patchVersion."""
     snapshots = run.work / "snapshots"
-    older = [int(p.name) for p in snapshots.iterdir() if p.name.isdigit() and int(p.name) < int(run.rev)]
+    older = [build.name for build in builds(run.work) if int(build.name) < int(run.rev)]
     if not older:
         raise JobError(f"no snapshot older than SourceRevision {run.rev} to carry forward")
-    run.previous = str(max(older))
+    run.previous = older[-1]
     target = snapshots / run.rev
     shutil.copytree(snapshots / run.previous, target)
     (target / "build.json").write_text(json.dumps({"patchVersion": run.event["patch_version"]}) + "\n")

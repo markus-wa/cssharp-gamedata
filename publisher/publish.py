@@ -27,8 +27,9 @@ import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
+from snapshots import OPERATING_SYSTEMS, builds
+
 INDEX_SIGNATURE_PREFIX = b"cssharp-gamedata-index-v1\0"
-OPERATING_SYSTEMS = ("linux", "windows")
 KILL_SWITCHES = "disabledEngineFeatures"
 # The core's transport caps (spec C, Transport): larger files never reach a server.
 SNAPSHOT_CAP = 1024 * 1024
@@ -121,12 +122,13 @@ def read_build(build):
 def publish(root, key, previous, issued_at, out):
     """Writes the feed for root's snapshots into out. previous is the last published index's bytes, or None."""
     seq = 1 if previous is None else previous_seq(previous) + 1
-    builds, files = {}, {}
+    listed, files = {}, {}
     # shortcut: the index lists every build and refuses past 64 KiB (~250 builds); prune old builds from the index
     # when the data repo nears that.
-    for build in sorted(path for path in (pathlib.Path(root) / "snapshots").iterdir() if path.is_dir()):
+    directories = [path for path in (pathlib.Path(root) / "snapshots").iterdir() if path.is_dir()]
+    for build in [path for path in directories if not path.name.isdigit()] + builds(root):  # the misnamed are refused
         patch_version, snapshots = read_build(build)
-        entry = builds[build.name] = {"patchVersion": patch_version}
+        entry = listed[build.name] = {"patchVersion": patch_version}
         for os_name, snapshot in snapshots.items():
             # shortcut: a snapshot's URL is per build, not per content, so an edit can meet a CDN-cached old copy
             # (hash mismatch, the core falls back) until caches expire; use content-addressed names if hosting shows it.
@@ -134,7 +136,7 @@ def publish(root, key, previous, issued_at, out):
             entry[os_name] = {"file": file, "size": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
             files[file] = snapshot
 
-    index = (json.dumps({"seq": seq, "issued_at": issued_at, "builds": builds}, indent=2, sort_keys=True) + "\n").encode()
+    index = (json.dumps({"seq": seq, "issued_at": issued_at, "builds": listed}, indent=2, sort_keys=True) + "\n").encode()
     if len(index) > INDEX_CAP:
         raise ValueError(f"index is {len(index)} bytes, over the {INDEX_CAP} byte cap")
 
