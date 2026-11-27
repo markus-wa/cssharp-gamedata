@@ -1,0 +1,11 @@
+# CI per build (README, CI per build). Install: systemctl --user link this file and the .timer next to it.
+[Unit]
+Description=CounterStrikeSharp CI per build: propose a snapshot for each newly archived CS2 build
+Documentation=file://%h/dev/markus-wa/cssharp-gamedata/README.md
+
+[Service]
+Type=oneshot
+# Runs the job from the main checkout; state, fork and server default to ~/.cache/cssharp-ci (tools/per_build.py).
+ExecStart=/usr/bin/python3 %h/dev/markus-wa/cssharp-gamedata/tools/per_build.py scan
+TimeoutStartSec=3h
+Nice=10

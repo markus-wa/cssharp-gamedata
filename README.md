@@ -14,6 +14,9 @@ publisher/publish.py                      builds and signs the feed
 publisher/fixtures/                       a tiny feed the fork's native tests verify (cross-implementation check)
 tools/upstream_intake.py                  proposes upstream's gamedata.json changes as a pull request
 tools/pull_request.py                     commits a proposal to a branch and opens its pull request
+tools/per_build.py                        CI per build: proposes a snapshot for each newly archived CS2 build
+tools/systemd/                            the user timer and service that run it on the laptop
+reports/<SourceRevision>/release.linux.txt  CI's boot record of the build (not published)
 .github/workflows/publish.yml             lint, test and dry run on PRs; publish on merge to main
 ```
 
@@ -70,6 +73,98 @@ without one it stops after the commit.
 
 Tests: `python3 -m unittest discover -s tools`. The replay of upstream's Nov 13 edits needs a fork checkout
 (`CSSHARP_FORK_REPO`, default `~/dev/other/CounterStrikeSharp`) and is skipped without one.
+
+## New-build event
+
+The contract between the CS2 build archiver (owned by `~/dev/cs2-0downtime-mod-stack-poc`, ticket
+`build-archive/01`) and CI per build. The archive layout is `~/dev/cs2-builds/README.md`.
+
+When the archiver has put every file of a new build in place under `~/dev/cs2-builds/<build-id>/` (`linux/` with
+`libserver.so`, `libengine2.so`, `libtier0.so`, `steam.inf`, `manifest.txt`; `windows/` once archived), it writes
+the marker `~/dev/cs2-builds/<build-id>/archived.json` **last and atomically** (write a temp file in that directory,
+then rename). The marker's existence is the event; nothing reads a build directory without one.
+
+```json
+{
+  "build_id": "1.42.0.1",
+  "patch_version": "1.42.0.1",
+  "source_revision": "11268945",
+  "server_version": "2000950",
+  "steam_build_id": "20871234",
+  "archived_at": "2026-11-23T15:00:00Z"
+}
+```
+
+- Required: `build_id` (= the directory name: PatchVersion, letter suffix when two builds share one),
+  `patch_version` and `source_revision` (digits), both from the build's `steam.inf`. Optional: `server_version`,
+  `steam_build_id` (the appmanifest `buildid`; the PoC harness's `build-id` command prints it as `build_id`, renamed
+  here because `build_id` means the archive directory), `archived_at` (UTC, ISO 8601).
+- Paths are fixed by the layout, relative to the marker: `linux/`, `linux/steam.inf`, `windows/`.
+- The marker is never rewritten. A build archived without a marker (all builds before the archiver) is never picked up.
+- Delivery: CI scans `~/dev/cs2-builds/*/archived.json` every 15 minutes (user timer), so a sleeping laptop or a
+  stopped CI only delays a build. Optionally, right after writing the marker, the archiver may run
+  `systemctl --user start --no-block cssharp-ci-per-build.service` to start the scan at once; it must not wait for
+  it or depend on it.
+
+## CI per build
+
+`tools/per_build.py` turns each new-build event into a pull request here; the pull request is the notification and
+a human merges it (nothing is auto-merged). Per build not yet in `main` and without a `ci/build-<SourceRevision>`
+branch, oldest first:
+
+1. `snapshots/<SourceRevision>/` = the newest older snapshot, byte for byte, with the build's `patchVersion`: the
+   Gamedata the feed's carry-forward gives servers on the new build today.
+2. The CI server install (`~/.cache/cssharp-ci/server`) is updated to the build with the PoC harness
+   (`cs2-harness install`; Steam serves only the newest build) unless it is on it already.
+3. The fork release checkout boots it headless on that snapshot with the fork's `eng/e2e/run.sh`, which collects the
+   Resolution Report and runs the native xUnit suite (the Native Tests plugin). The boot record, the Resolution Report
+   with the build label replaced by `<build>` plus the failed tests, goes to `reports/<SourceRevision>/release.linux.txt`.
+4. Both are committed to `ci/build-<SourceRevision>` (the commit message is the pull request) and the pull request is
+   opened with `tools/pull_request.py`: title, a result table (fork version, boot status, test counts), the diff of the
+   boot record against the previous build's, failed tests and, when the boot failed, the last log lines. It is
+   labelled `no change` when the boot succeeded and its record equals the previous build's. Without a git remote it
+   stops after the commit; the payload is also in the run directory as `pr.json` (branch, title, body, labels).
+
+A boot or test failure never stops the job: it is the pull request's content. Only a job error (unreadable marker, no
+older snapshot) skips the build, and the next scan retries it.
+
+shortcut: the server boots on the snapshot installed as its bundled `gamedata.json` (feed off), not by fetching the
+published feed: a fresh server has no cache to carry forward from. Boot with the feed on once ticket 09 publishes
+one. shortcut: two builds archived before the first pull request merges both carry forward from `main`.
+
+### Runbook (laptop; owner: Markus)
+
+Setup, once:
+
+```
+# the fork at its latest release, with the native submodules the e2e harness builds
+git -C ~/dev/other/CounterStrikeSharp worktree add ~/.cache/cssharp-ci/fork <latest release tag>
+git -C ~/.cache/cssharp-ci/fork submodule update --init --recursive libraries/{DynoHook,Protobufs,asmjit,dyncall,funchook,metamod-source,spdlog}
+# a server install the job may update (reflink seed from the e2e server, then steamcmd)
+~/dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness install --install-dir ~/.cache/cssharp-ci/server --seed ~/.cache/cs2-14201
+systemctl --user link ~/dev/markus-wa/cssharp-gamedata/tools/systemd/cssharp-ci-per-build.{service,timer}
+```
+
+After each fork release: `git -C ~/.cache/cssharp-ci/fork checkout <new tag>` and `submodule update --init --recursive` as above.
+
+- Start: `systemctl --user enable --now cssharp-ci-per-build.timer`
+- Stop: `systemctl --user disable --now cssharp-ci-per-build.timer` (a running scan finishes; `systemctl --user stop
+  cssharp-ci-per-build.service` kills it)
+- Run now: `systemctl --user start cssharp-ci-per-build.service`, or in a shell
+  `python3 tools/per_build.py run ~/dev/cs2-builds/<build-id>` (one build) or `... scan`
+- Re-run a build: delete its proposal (`git branch -D ci/build-<SourceRevision>`, and close the pull request and
+  delete the remote branch once there is a remote), then run it again
+- Logs: `journalctl --user -u cssharp-ci-per-build`; each build's run directory
+  `~/.cache/cssharp-ci/runs/<SourceRevision>-<time>/` holds the event, `pr.json`, the e2e output and logs
+- Settings: environment variables in `tools/per_build.py`'s header (`systemctl --user edit
+  cssharp-ci-per-build.service` to set them). Server runs share the e2e harness's lock with other e2e runs.
+- The job commits with this repo's git identity and signing settings; a signing key that needs a pinentry makes the
+  timer's commit fail (visible in the journal).
+
+Tests: `python3 -m unittest discover -s tools` (the boot is faked). The dry run on the archived pair 1.41.9.7 ->
+1.42.0.1 boots a real server and is skipped unless `CSS_CI_DRY_RUN_FORK=<fork checkout>` is set and the archive and
+the 1.42.0.1 server (`~/.cache/cs2-14201`) exist; its 1.41.9.7 snapshot `tools/fixtures/11228971.linux.json` is the
+fork generator's `carry-forward --from 1.42.0.1 --to 1.41.9.7` of the seed.
 
 ## What a merge publishes
 

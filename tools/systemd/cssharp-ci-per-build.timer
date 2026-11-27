@@ -1,0 +1,10 @@
+# Scans the build archive for new-build events every 15 minutes, and once after a wake-up if a scan was missed.
+[Unit]
+Description=Scan the CS2 build archive for new builds (CounterStrikeSharp CI per build)
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
