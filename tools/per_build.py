@@ -261,7 +261,7 @@ def propose(run):
     found = labels(run)
     payload = {"branch": branch, "title": f"Snapshot for {run.label}", "body": pr_body(run, found), "labels": found}
     (run.out / "pr.json").write_text(json.dumps(payload, indent=2) + "\n")
-    pull_request.open(run.work, branch, payload["title"], payload["body"], payload["labels"])
+    pull_request.propose(run.work, branch, payload["title"], payload["body"], payload["labels"])
 
 
 STEPS = [carry_forward, generate, ensure_server, boot_release, boot_main, propose]

@@ -8,12 +8,12 @@ def git(root, *args):
 
 
 def require_clean(root):
-    """Refuses a checkout with uncommitted changes, which open() would sweep into the pull request."""
+    """Refuses a checkout with uncommitted changes, which propose() would sweep into the pull request."""
     if git(root, "status", "--porcelain"):
         raise SystemExit(f"{root}: uncommitted changes; commit or stash them first")
 
 
-def open(root, branch, title, body, labels=()):
+def propose(root, branch, title, body, labels=()):
     """Commits every change in ROOT to a new BRANCH off HEAD (message = title + body, the pull request's payload),
     switches back, and opens the pull request with LABELS. Without a git remote it stops after the commit and prints
     so."""

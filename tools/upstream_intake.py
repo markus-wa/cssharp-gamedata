@@ -136,7 +136,7 @@ def main(argv=None):
     if proposal is None:
         print(f"no differences from upstream {upstream.commit[:12]}: no pull request")
         return
-    pull_request.open(args.root, f"upstream-intake/{upstream.commit[:12]}", *proposal)
+    pull_request.propose(args.root, f"upstream-intake/{upstream.commit[:12]}", *proposal)
 
 
 if __name__ == "__main__":
