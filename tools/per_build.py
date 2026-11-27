@@ -8,18 +8,25 @@ A build is marked by the archiver's new-build event, `<archive>/<build-id>/archi
 Per build the job runs STEPS on a temporary worktree of ROOT's `main` (ROOT = this repo, or CSS_CI_DATA_REPO):
 
   carry_forward  snapshots/<SourceRevision>/ = the newest older snapshot, unchanged (what the feed serves this build)
+  generate       its linux.json = spec B's generator carrying the older one's Slot Bindings forward to this build
+                 (flagged entries stay as they were and are listed in the body)
   ensure_server  the CI server install is on the build (updates it with the PoC harness when it is not)
-  boot_release   boots it headless with the fork release (eng/e2e/run.sh: Resolution Report + native xUnit suite)
-                 and writes the boot record reports/<SourceRevision>/release.linux.txt
-  propose        commits both to ci/build-<SourceRevision> and opens the pull request (tools/pull_request.py), labelled
-                 "no change" when the boot record equals the previous build's; payload also in <run dir>/pr.json
+  boot_release   boots it headless with the fork release on the older snapshot (eng/e2e/run.sh: Resolution Report +
+                 native xUnit suite) and writes the boot record reports/<SourceRevision>/release.linux.txt
+  boot_main      the same with the fork's main: reports/<SourceRevision>/main.linux.txt
+  propose        commits all to ci/build-<SourceRevision> and opens the pull request (tools/pull_request.py), labelled
+                 "no change" (both boot records equal the previous build's, no slot moved), "gamedata" (the release
+                 fails) or "code regression" (only main fails); payload also in <run dir>/pr.json
 
-A failed boot or test lands in the pull request body; only a job error (no event, no older snapshot) stops a build.
+A failed boot, test or generator run lands in the pull request body; only a job error (no event, no older snapshot)
+stops a build.
 
 Environment (defaults in brackets):
   CSS_CI_HOME       state: runs/, the e2e cache, the lock [~/.cache/cssharp-ci]
   CSS_CI_ARCHIVE    build archive [~/dev/cs2-builds]
   CSS_CI_FORK       fork checkout at the latest release, submodules initialised [$CSS_CI_HOME/fork]
+  CSS_CI_MAIN       fork checkout at main, submodules initialised [$CSS_CI_HOME/main]
+  CSS_CI_GENERATOR  gamedata-generator binary [$CSS_CI_MAIN/build-tests/gamedata-generator]
   CSS_CI_SERVER     server install the job updates and boots [$CSS_CI_HOME/server]
   CSS_CI_HARNESS    PoC harness used to update it [~/dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness]
   CSS_CI_DATA_REPO  data repo to propose to [this repo]
@@ -44,6 +51,9 @@ from pull_request import git
 
 HOME = pathlib.Path.home()
 NO_CHANGE = "no change"
+GAMEDATA = "gamedata"
+CODE_REGRESSION = "code regression"
+ALL_AVAILABLE = re.compile(r"^Engine Features for build <build>: all \d+ available$", re.M)
 
 
 @dataclasses.dataclass
@@ -51,6 +61,8 @@ class Config:
     home: pathlib.Path
     archive: pathlib.Path
     fork: pathlib.Path
+    main: pathlib.Path
+    generator: pathlib.Path
     server: pathlib.Path
     harness: pathlib.Path
     data_repo: pathlib.Path
@@ -58,9 +70,12 @@ class Config:
     @classmethod
     def from_env(cls, env=os.environ):
         home = pathlib.Path(env.get("CSS_CI_HOME", HOME / ".cache/cssharp-ci"))
+        main = pathlib.Path(env.get("CSS_CI_MAIN", home / "main"))
         return cls(home=home,
                    archive=pathlib.Path(env.get("CSS_CI_ARCHIVE", HOME / "dev/cs2-builds")),
                    fork=pathlib.Path(env.get("CSS_CI_FORK", home / "fork")),
+                   main=main,
+                   generator=pathlib.Path(env.get("CSS_CI_GENERATOR", main / "build-tests/gamedata-generator")),
                    server=pathlib.Path(env.get("CSS_CI_SERVER", home / "server")),
                    harness=pathlib.Path(env.get("CSS_CI_HARNESS",
                                                 HOME / "dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness")),
@@ -82,6 +97,40 @@ class Boot:
     def ok(self):
         return self.status == "ok"
 
+    @property
+    def failed(self):
+        """Did not get through the boot, or booted with an Engine Feature disabled. shortcut: failed native tests do
+        not count, the suite is flaky on the laptop server (0-6 different failures per boot of the same code); count
+        them once it is stable."""
+        return not self.ok or not ALL_AVAILABLE.search(self.record or "")
+
+
+@dataclasses.dataclass
+class Generated:
+    """The generator's carry-forward of the linux snapshot (its stderr, parsed), or why it did not run."""
+    error: str | None = None
+    log: str = ""
+    summary: str = ""
+    moved: list = dataclasses.field(default_factory=list)  # (key, "from -> to")
+    held: list = dataclasses.field(default_factory=list)  # (key, reason)
+    warnings: list = dataclasses.field(default_factory=list)
+
+    @classmethod
+    def parse(cls, stderr):
+        generated = cls(log=stderr)
+        for line in stderr.splitlines():
+            kind, _, rest = line.partition(" ")
+            key, _, detail = rest.partition(": ")  # keys hold "::", never ": "
+            if kind == "moved":
+                generated.moved.append((key, detail))
+            elif kind == "held":
+                generated.held.append((key, detail))
+            elif kind == "warning:":
+                generated.warnings.append(rest)
+            elif kind == "carried":
+                generated.summary = line
+        return generated
+
 
 @dataclasses.dataclass
 class Run:
@@ -90,6 +139,7 @@ class Run:
     work: pathlib.Path  # worktree of the data repo's main; becomes the pull request's tree
     out: pathlib.Path  # run dir
     previous: str | None = None  # SourceRevision of the snapshot carried forward
+    generated: Generated | None = None
     server_error: str | None = None
     boots: list = dataclasses.field(default_factory=list)
 
@@ -101,9 +151,11 @@ class Run:
     def label(self):
         return f"{self.event['patch_version']} (SourceRevision {self.rev})"
 
+    def previous_patch(self):
+        return json.loads((self.work / "snapshots" / self.previous / "build.json").read_text())["patchVersion"]
+
     def previous_label(self):
-        build = json.loads((self.work / "snapshots" / self.previous / "build.json").read_text())
-        return f"{build['patchVersion']} (SourceRevision {self.previous})"
+        return f"{self.previous_patch()} (SourceRevision {self.previous})"
 
 
 class JobError(Exception):
@@ -153,6 +205,28 @@ def carry_forward(run):
     (target / "build.json").write_text(json.dumps({"patchVersion": run.event["patch_version"]}) + "\n")
 
 
+def generate(run):
+    """snapshots/<rev>/linux.json = `gamedata-generator carry-forward` of the previous build's onto this build. Exit 4
+    (some Slot Bindings held, left unchanged) still writes it; on any other failure the byte copy stays."""
+    if not run.config.generator.is_file():
+        run.generated = Generated(error=f"{run.config.generator} not found")
+        return
+    output = run.out / "generator.linux.json"
+    # shortcut: the previous build's archive dir is taken to be its patchVersion, so a letter-suffixed build_id (two
+    # builds with one PatchVersion) fails as "not in the archive"; record build_id in build.json when that happens.
+    result = subprocess.run([str(run.config.generator), "carry-forward", "--from", run.previous_patch(),
+                             "--to", run.event["build_id"],
+                             "--gamedata", str(run.work / "snapshots" / run.previous / "linux.json"),
+                             "--archive", str(run.config.archive), "--out", str(output)],
+                            capture_output=True, text=True)
+    (run.out / "generator.log").write_text(result.stderr)
+    run.generated = Generated.parse(result.stderr)
+    if result.returncode not in (0, 4):
+        run.generated.error = f"exit {result.returncode}"
+        return
+    shutil.copyfile(output, run.work / "snapshots" / run.rev / "linux.json")
+
+
 def source_revision(server):
     match = re.search(r"^SourceRevision=(\d+)", read_text(server / "game/csgo/steam.inf"), re.M)
     return match.group(1) if match else None
@@ -175,29 +249,34 @@ def boot_release(run):
     run.boots.append(boot(run, "release", run.config.fork))
 
 
+def boot_main(run):
+    run.boots.append(boot(run, "main", run.config.main))
+
+
 def propose(run):
     branch = branch_for(run.rev)
-    payload = {"branch": branch, "title": f"Snapshot for {run.label}", "body": pr_body(run),
-               "labels": [NO_CHANGE] if no_change(run) else []}
+    found = labels(run)
+    payload = {"branch": branch, "title": f"Snapshot for {run.label}", "body": pr_body(run, found), "labels": found}
     (run.out / "pr.json").write_text(json.dumps(payload, indent=2) + "\n")
     pull_request.open(run.work, branch, payload["title"], payload["body"], payload["labels"])
 
 
-STEPS = [carry_forward, ensure_server, boot_release, propose]
+STEPS = [carry_forward, generate, ensure_server, boot_release, boot_main, propose]
 
 
 # ---------------------------------------------------------------------------------------------------------- booting
 
 
 def boot(run, name, fork):
-    """Boots the build with FORK's e2e harness on the carried-forward linux snapshot; writes the boot record."""
+    """Boots the build with FORK's e2e harness on the feed's current Gamedata for it (the previous build's linux
+    snapshot, carried forward until this one is merged); writes the boot record."""
     version = describe(fork)
     if run.server_error:
         return Boot(name, version, run.server_error, None, "not run", [])
     out = run.out / name
     env = dict(os.environ, CSS_E2E_SERVER_SRC=str(run.config.server))
     env.setdefault("CSS_E2E_HOME", str(run.config.home / "e2e"))
-    gamedata = run.work / "snapshots" / run.rev / "linux.json"
+    gamedata = run.work / "snapshots" / run.previous / "linux.json"
     with open(run.out / f"{name}.log", "w") as log:
         rc = subprocess.run([str(fork / "eng/e2e/run.sh"), "--gamedata", str(gamedata), "--out", str(out)],
                             stdout=log, stderr=subprocess.STDOUT, env=env).returncode
@@ -255,24 +334,70 @@ def previous_record(run, boot):
 
 
 def no_change(run):
-    return all(b.ok and b.record is not None and b.record == previous_record(run, b) for b in run.boots)
+    return (run.generated.error is None and not run.generated.moved and
+            all(b.ok and b.record is not None and b.record == previous_record(run, b) for b in run.boots))
 
 
-def pr_body(run):
+def labels(run):
+    """"no change"; else who is to blame for a failure: the Gamedata when the release fails, the fork's code when only
+    main does (both boot on the same Gamedata). None when nothing booted (the server install, not either)."""
+    if no_change(run):
+        return [NO_CHANGE]
+    if run.server_error:
+        return []
+    # shortcut: a release checkout that fails to build (run.sh exit 1) is labelled "gamedata" too; the body shows why.
+    # Split setup errors out if that mislabels real builds.
+    boots = {b.name: b for b in run.boots}
+    if boots["release"].failed:
+        return [GAMEDATA]
+    return [CODE_REGRESSION] if boots["main"].failed else []
+
+
+VERDICTS = {
+    NO_CHANGE: "**No change** against the previous build.",
+    GAMEDATA: "**Gamedata**: the release fails on this build; review the sections below before merging.",
+    CODE_REGRESSION: "**Code regression**: `main` fails where the release passes on the same Gamedata; the fix "
+                     "belongs in the fork, not in this snapshot.",
+}
+
+
+def generator_section(run, previous):
+    g = run.generated
+    lines = ["", f"### Generator: {previous} -> {run.label}", ""]
+    if g.error:
+        lines.append(f"Generator failed: {g.error}. `snapshots/{run.rev}/linux.json` is {previous}'s unchanged.")
+        if g.log:
+            lines += ["", "```", *g.log.splitlines()[-40:], "```"]
+        return lines
+    lines.append(f"`gamedata-generator carry-forward` regenerated `snapshots/{run.rev}/linux.json`: {g.summary}")
+    if g.moved:
+        lines += ["", "Moved:", *[f"- `{key}`: slot {detail}" for key, detail in g.moved]]
+    if g.held:
+        lines += ["", f"Flagged for a human, left as in {previous} (not regenerated):",
+                  *[f"- `{key}`: {reason}" for key, reason in g.held]]
+    if g.warnings:
+        lines += ["", "Warnings:", *[f"- {warning}" for warning in g.warnings]]
+    return lines
+
+
+def pr_body(run, found):
     previous = run.previous_label()
+    regenerated = ("carried forward unchanged (the generator failed, see below)" if run.generated.error else
+                   "carried forward with its linux Slot Bindings regenerated by the generator (windows unchanged)")
     lines = [
         f"CI per build for {run.label}, archived {run.event.get('archived_at', 'at an unknown time')}.",
         "",
-        f"Adds `snapshots/{run.rev}/`: the snapshot of {previous} carried forward unchanged, which is what servers on "
-        f"this build boot on until a merge publishes this one. Adds the boot record `reports/{run.rev}/`.",
+        f"Adds `snapshots/{run.rev}/`: the snapshot of {previous} {regenerated}, and the boot records "
+        f"`reports/{run.rev}/`. Both forks boot on {previous}'s snapshot unchanged: what servers on this build boot "
+        f"on until a merge publishes this one.",
         "",
-        "**No change** against the previous build." if no_change(run) else
-        "**Changed or failed**: review the sections below before merging.",
+        VERDICTS[found[0]] if found else "**Changed or failed**: review the sections below before merging.",
         "",
         "| Boot | Fork | Result | Native tests |",
         "|---|---|---|---|",
     ]
     lines += [f"| {b.name} | `{b.version}` | {b.status} | {b.tests} |" for b in run.boots]
+    lines += generator_section(run, previous)
     for b in run.boots:
         before = previous_record(run, b)
         lines += ["", f"### Boot record diff ({b.name}): {previous} -> {run.label}", ""]

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests for per_build.py: python3 -m unittest discover -s tools
 
-The boot is faked by a fork checkout whose eng/e2e/run.sh writes a canned e2e output dir, so every case runs the job
-as the timer does, through its real data repo, archive marker and pull request step. The dry run on the archived pair
-1.41.9.7 -> 1.42.0.1 boots a real server: laptop only, opt in with CSS_CI_DRY_RUN_FORK=<fork checkout>.
+The boots are faked by two fork checkouts (release, main) whose eng/e2e/run.sh writes a canned e2e output dir, and the
+generator by a script printing canned output, so every case runs the job as the timer does, through its real data repo,
+archive marker and pull request step. The dry run on the archived pair 1.41.9.7 -> 1.42.0.1 boots a real server twice
+and runs the real generator: laptop only, opt in with CSS_CI_DRY_RUN_FORK=<fork checkout, build-tests/ built>.
 """
 
 import json
@@ -43,7 +44,23 @@ Engine Features for build <build>: all 72 available
 
 Failed native tests:
 """
+UNCHANGED_REPORT = OLD_REPORT.replace("1.0.0 (SourceRevision 100)", "2.0.0 (SourceRevision 200)")
+DISABLED_REPORT = """\
+[14:26:19.511] CSSharp: Bindings for build 2.0.0 (SourceRevision 200): 1 of 114 failed: Host_Say (not found)
+14:26:19 [INFO] (cssharp:Core) Engine Features for build 2.0.0 (SourceRevision 200): 71 of 72 available, 1 disabled:
+  Chat: Host_Say (not found)
+  Gamedata: bundled gamedata.json
+"""
 SNAPSHOT = b'{ "Foo": { "offsets": { "linux": 1, "windows": 2 } } }\n'
+GENERATED = b'{ "Foo": { "offsets": { "linux": 2, "windows": 2 } } }\n'
+UNMOVED = "carried 1 Slot Binding(s) from 1.0.0 to 2.0.0 (1 unmoved), held 0\n"
+MOVED_AND_HELD = """\
+moved Foo: 1 -> 2
+warning: Foo: uniqueNearby shrank to 3
+held Bar: ambiguous: window matches 2 times in CSource2Server
+held Baz: no fingerprint window for linux
+carried 1 Slot Binding(s) from 1.0.0 to 2.0.0 (0 unmoved), held 2
+"""
 
 
 def git(repo, *args):
@@ -84,23 +101,46 @@ class PerBuildTest(unittest.TestCase):
         self.add_build("100", "1.0.0", linux=SNAPSHOT, windows=SNAPSHOT)
         (self.data / "reports/100").mkdir(parents=True)
         (self.data / "reports/100/release.linux.txt").write_text(OLD_RECORD)
+        (self.data / "reports/100/main.linux.txt").write_text(OLD_RECORD)
         commit_all(self.data)
-        self.fork = init_repo(self.dir / "fork")
-        self.canned = self.dir / "canned"
-        self.canned.mkdir()
-        executable(self.fork / "eng/e2e/run.sh", f"""#!/usr/bin/env bash
-while [ $# -gt 0 ]; do case $1 in --gamedata) gd=$2; shift ;; --out) out=$2; shift ;; esac; shift; done
-mkdir -p "$out" && cp -r {self.canned}/. "$out"/ && cp "$gd" "$out/gamedata.installed.json"
-touch {self.dir}/booted
-exit $(cat {self.canned}/rc)
+        self.fork = self.fake_fork("release")
+        self.main = self.fake_fork("main", commits_after_tag=1)
+        self.generator = self.dir / "gamedata-generator"
+        executable(self.generator, f"""#!/usr/bin/env bash
+printf '%s\\n' "$@" >{self.dir}/generator.args
+while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift ;; esac; shift; done
+cp {self.dir}/generator.json "$out" && cat {self.dir}/generator.stderr >&2
+exit $(cat {self.dir}/generator.rc)
 """)
-        commit_all(self.fork)
-        git(self.fork, "tag", "v9.9.9")
+        self.generator_result(SNAPSHOT, UNMOVED)
         self.config = per_build.Config(home=self.dir / "ci", archive=self.dir / "archive", fork=self.fork,
-                                       server=self.dir / "server", harness=self.dir / "no-harness",
-                                       data_repo=self.data)
+                                       main=self.main, generator=self.generator, server=self.dir / "server",
+                                       harness=self.dir / "no-harness", data_repo=self.data)
         steam_inf(self.config.server, "200")
         self.boot_result(HEALED_REPORT, SMOKE_OK)
+
+    def fake_fork(self, name, commits_after_tag=0):
+        """A fork checkout at tag v9.9.9 (+ commits) whose run.sh copies canned/NAME into its --out dir."""
+        fork = init_repo(self.dir / name)
+        canned = self.dir / "canned" / name
+        canned.mkdir(parents=True)
+        executable(fork / "eng/e2e/run.sh", f"""#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case $1 in --gamedata) gd=$2; shift ;; --out) out=$2; shift ;; esac; shift; done
+mkdir -p "$out" && cp -r {canned}/. "$out"/ && cp "$gd" "$out/gamedata.installed.json"
+touch {self.dir}/booted
+exit $(cat {canned}/rc)
+""")
+        commit_all(fork)
+        git(fork, "tag", "v9.9.9")
+        for i in range(commits_after_tag):
+            (fork / "change").write_text(str(i))
+            commit_all(fork)
+        return fork
+
+    def generator_result(self, snapshot, stderr, rc=0):
+        (self.dir / "generator.json").write_bytes(snapshot)
+        (self.dir / "generator.stderr").write_text(stderr)
+        (self.dir / "generator.rc").write_text(str(rc))
 
     def add_build(self, rev, patch, **snapshots):
         build = self.data / "snapshots" / rev
@@ -109,14 +149,16 @@ exit $(cat {self.canned}/rc)
         for os_name, snapshot in snapshots.items():
             (build / f"{os_name}.json").write_bytes(snapshot)
 
-    def boot_result(self, console, smoke, status="ok", rc=0):
-        (self.canned / "server-console.log").write_text(console)
-        (self.canned / "summary.txt").write_text(f"status: {status}\nexit: {rc}\n")
-        (self.canned / "rc").write_text(str(rc))
-        if smoke is None:
-            (self.canned / "smoke-results.json").unlink(missing_ok=True)
-        else:
-            (self.canned / "smoke-results.json").write_text(json.dumps(smoke))
+    def boot_result(self, console, smoke, status="ok", rc=0, boots=("release", "main")):
+        for name in boots:
+            canned = self.dir / "canned" / name
+            (canned / "server-console.log").write_text(console)
+            (canned / "summary.txt").write_text(f"status: {status}\nexit: {rc}\n")
+            (canned / "rc").write_text(str(rc))
+            if smoke is None:
+                (canned / "smoke-results.json").unlink(missing_ok=True)
+            else:
+                (canned / "smoke-results.json").write_text(json.dumps(smoke))
 
     def mark(self, build_id, rev, patch):
         build = self.config.archive / build_id
@@ -149,6 +191,8 @@ exit $(cat {self.canned}/rc)
         self.assertIn("+  Healed ISource2Server::GameFrame: CSource2Server (server) slot 19 -> 20", body)
         self.assertNotIn("-  Gamedata", body)
         self.assertIn("| release | `v9.9.9` | ok | 2 passed, 0 failed, 1 skipped of 3 |", body)
+        self.assertRegex(body, r"\| main \| `v9\.9\.9-1-g[0-9a-f]+` \| ok \| 2 passed, 0 failed, 1 skipped of 3 \|")
+        self.assertIn("healed", self.on_branch("reports/200/main.linux.txt"))
         self.assertEqual(self.payload["labels"], [])
         self.assertEqual(self.payload["title"], "Snapshot for 2.0.0 (SourceRevision 200)")
         self.assertIn("healed", self.on_branch("reports/200/release.linux.txt"))
@@ -158,7 +202,7 @@ exit $(cat {self.canned}/rc)
         self.assertEqual(len(git(self.data, "worktree", "list").splitlines()), 1)
 
     def test_a_build_whose_boot_record_equals_the_previous_builds_is_labelled_no_change(self):
-        self.boot_result(OLD_REPORT.replace("1.0.0 (SourceRevision 100)", "2.0.0 (SourceRevision 200)"), SMOKE_OK)
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
         self.run_job()
         self.assertEqual(self.payload["labels"], ["no change"])
         self.assertIn("**No change**", self.payload["body"])
@@ -172,7 +216,7 @@ exit $(cat {self.canned}/rc)
         self.assertIn("| release | `v9.9.9` | boot failure: server exited with code 139 after 3s | no results |", body)
         self.assertIn("No Resolution Report", body)
         self.assertIn("Segmentation fault (core dumped)", body)
-        self.assertEqual(self.payload["labels"], [])
+        self.assertEqual(self.payload["labels"], ["gamedata"])
         self.assertEqual(self.on_branch("snapshots/200/linux.json").encode(), SNAPSHOT)
         self.assertNotIn("reports/200", git(self.data, "ls-tree", "-r", "--name-only", "ci/build-200"))
 
@@ -180,13 +224,78 @@ exit $(cat {self.canned}/rc)
         smoke = json.loads(json.dumps(SMOKE_OK))
         smoke.update(passed=1, failed=1)
         smoke["tests"][1]["outcome"] = "failed"
-        self.boot_result(OLD_REPORT.replace("1.0.0 (SourceRevision 100)", "2.0.0 (SourceRevision 200)"), smoke)
+        self.boot_result(UNCHANGED_REPORT, smoke)
         self.run_job()
         body = self.payload["body"]
         self.assertIn("1 passed, 1 failed, 1 skipped of 3", body)
         self.assertIn("- `NativeTestsPlugin.B`", body)
         self.assertIn("+  NativeTestsPlugin.B", body)
         self.assertEqual(self.payload["labels"], [])
+
+    def test_the_generators_snapshot_is_proposed_while_both_forks_boot_on_the_feeds_current_one(self):
+        self.generator_result(GENERATED, MOVED_AND_HELD, rc=4)
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        out = self.run_job()
+        self.assertEqual(self.on_branch("snapshots/200/linux.json").encode(), GENERATED)
+        self.assertEqual(self.on_branch("snapshots/200/windows.json").encode(), SNAPSHOT)
+        self.assertEqual((out / "release/gamedata.installed.json").read_bytes(), SNAPSHOT)
+        self.assertEqual((out / "main/gamedata.installed.json").read_bytes(), SNAPSHOT)
+        args = (self.dir / "generator.args").read_text().splitlines()
+        self.assertEqual(args[0], "carry-forward")
+        options = dict(zip(args[1::2], args[2::2]))
+        self.assertEqual((options["--from"], options["--to"], options["--archive"]),
+                         ("1.0.0", "2.0.0", str(self.config.archive)))
+        self.assertTrue(options["--gamedata"].endswith("/snapshots/100/linux.json"), options["--gamedata"])
+        body = self.payload["body"]
+        self.assertIn("- `Foo`: slot 1 -> 2", body)
+        self.assertIn("- `Bar`: ambiguous: window matches 2 times in CSource2Server", body)
+        self.assertIn("- `Baz`: no fingerprint window for linux", body)
+        self.assertIn("- Foo: uniqueNearby shrank to 3", body)
+        self.assertEqual(self.payload["labels"], [])  # a moved slot is a change even when both boots are unchanged
+
+    def test_a_generator_failure_keeps_the_carried_forward_snapshot_and_is_never_no_change(self):
+        self.generator_result(b"", "gamedata-generator: build 1.0.0 is not in the archive\n", rc=2)
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.run_job()
+        self.assertEqual(self.on_branch("snapshots/200/linux.json").encode(), SNAPSHOT)
+        self.assertIn("Generator failed: exit 2", self.payload["body"])
+        self.assertIn("gamedata-generator: build 1.0.0 is not in the archive", self.payload["body"])
+        self.assertEqual(self.payload["labels"], [])
+
+    def test_a_missing_generator_is_a_generator_failure(self):
+        self.config.generator = self.dir / "missing-generator"
+        self.run_job()
+        self.assertEqual(self.on_branch("snapshots/200/linux.json").encode(), SNAPSHOT)
+        self.assertIn(f"Generator failed: {self.dir / 'missing-generator'} not found", self.payload["body"])
+
+    def test_main_changed_while_release_is_unchanged_is_not_no_change(self):
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK, boots=["release"])
+        self.run_job()
+        self.assertEqual(self.payload["labels"], [])
+
+    def test_a_failure_on_main_only_is_a_code_regression_and_a_failure_on_release_is_gamedata(self):
+        # A failure is a boot that did not get through, or one with an Engine Feature disabled; a failed native test
+        # alone is not (the suite is flaky on the laptop server).
+        failed_test = dict(SMOKE_OK, passed=1, failed=1,
+                           tests=[dict(SMOKE_OK["tests"][0], outcome="failed")] + SMOKE_OK["tests"][1:])
+        results = {
+            "ok": dict(console=UNCHANGED_REPORT, smoke=SMOKE_OK),
+            "failed test": dict(console=UNCHANGED_REPORT, smoke=failed_test),
+            "disabled": dict(console=DISABLED_REPORT, smoke=SMOKE_OK),
+            "crash": dict(console="Segmentation fault\n", smoke=None,
+                          status="boot failure: server exited with code 139", rc=2),
+        }
+        cases = {("ok", "disabled"): ["code regression"], ("ok", "crash"): ["code regression"],
+                 ("crash", "crash"): ["gamedata"], ("disabled", "disabled"): ["gamedata"],
+                 ("disabled", "ok"): ["gamedata"], ("ok", "failed test"): [], ("failed test", "failed test"): []}
+        for (release, main), labels in cases.items():
+            with self.subTest(release=release, main=main):
+                subprocess.run(["git", "-C", str(self.data), "branch", "-D", "ci/build-200"], capture_output=True)
+                shutil.rmtree(self.config.home / "runs", ignore_errors=True)  # run dirs are named to the second
+                for name, result in (("release", release), ("main", main)):
+                    self.boot_result(**results[result], boots=[name])
+                self.run_job()
+                self.assertEqual(self.payload["labels"], labels)
 
     def test_a_server_on_another_build_is_a_boot_failure_and_nothing_boots(self):
         steam_inf(self.config.server, "100")
@@ -235,7 +344,7 @@ exit $(cat {self.canned}/rc)
         git(self.data, "remote", "add", "origin", str(remote))
         gh_log = self.dir / "gh.log"
         executable(self.dir / "bin/gh", f'#!/usr/bin/env bash\nprintf "%s\\n" "$@" >{gh_log}\n')
-        self.boot_result(OLD_REPORT.replace("1.0.0 (SourceRevision 100)", "2.0.0 (SourceRevision 200)"), SMOKE_OK)
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
         path = os.environ["PATH"]
         os.environ["PATH"] = f"{self.dir / 'bin'}:{path}"
         self.addCleanup(os.environ.__setitem__, "PATH", path)
@@ -247,21 +356,27 @@ exit $(cat {self.canned}/rc)
 
 
 ARCHIVE = pathlib.Path.home() / "dev/cs2-builds"
-DRY_RUN_FORK = os.environ.get("CSS_CI_DRY_RUN_FORK")
+DRY_RUN_FORK = pathlib.Path(os.environ.get("CSS_CI_DRY_RUN_FORK", "/nonexistent"))
+DRY_RUN_GENERATOR = DRY_RUN_FORK / "build-tests/gamedata-generator"
 DRY_RUN_SERVER = pathlib.Path(os.environ.get("CSS_E2E_SERVER_SRC", pathlib.Path.home() / ".cache/cs2-14201"))
 # 1.41.9.7's Gamedata: the generator's carry-forward of the 1.42.0.1 seed back to 1.41.9.7 (every ISource2Server
 # Slot Binding one slot lower, CSource2Server 104 slots), as the data repo would have held it before 1.42.0.1.
 GAMEDATA_1_41_9_7 = HERE / "fixtures/11228971.linux.json"
+# 1.42.0.1's Gamedata as maintained by hand: the seed, the fork's bundled gamedata.json.
+GAMEDATA_1_42_0_1 = HERE.parent / "snapshots/11268945/linux.json"
 ISOURCE2SERVER_HEALS = ["PreWorldUpdate", "GameFrame", "ServerHibernationUpdate", "IsPaused",
                         "GameServerSteamAPIActivated", "GameServerSteamAPIDeactivated", "OnHostNameChanged",
                         "PreFatalShutdown", "UpdateWhenNotInGame", "GetEconItemSystem"]
+WINDOWLESS = ["INetworkMessages::FindNetworkMessagePartial", "INetworkMessages::FindNetworkMessageById",
+              "CSchemaSystem::GlobalTypeScope", "CSchemaSystem::FindTypeScopeForModule"]
 
 
-@unittest.skipUnless(DRY_RUN_FORK and (ARCHIVE / "1.42.0.1/linux/steam.inf").is_file() and
+@unittest.skipUnless(DRY_RUN_GENERATOR.is_file() and (ARCHIVE / "1.42.0.1/linux/steam.inf").is_file() and
                      (ARCHIVE / "1.41.9.7/linux/libserver.so").is_file() and (DRY_RUN_SERVER / "game").is_dir(),
-                     "laptop only: needs CSS_CI_DRY_RUN_FORK, the build archive and a 1.42.0.1 server")
+                     "laptop only: needs CSS_CI_DRY_RUN_FORK with build-tests/gamedata-generator built, the build "
+                     "archive and a 1.42.0.1 server")
 class DryRunTest(unittest.TestCase):
-    def test_1_41_9_7_to_1_42_0_1_proposes_the_snapshot_with_the_isource2server_heals(self):
+    def test_1_41_9_7_to_1_42_0_1_proposes_the_regenerated_snapshot_and_boots_release_and_main(self):
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work)
         data = init_repo(work / "data")
@@ -270,23 +385,35 @@ class DryRunTest(unittest.TestCase):
         (build / "build.json").write_text('{"patchVersion": "1.41.9.7"}\n')
         shutil.copy(GAMEDATA_1_41_9_7, build / "linux.json")
         commit_all(data)
-        # The archiver's event for 1.42.0.1, next to the archived build's files.
+        # Both archived builds (the generator reads them); the archiver's event only for 1.42.0.1.
+        for build_id in ("1.41.9.7", "1.42.0.1"):
+            (work / "archive" / build_id).mkdir(parents=True)
+            (work / "archive" / build_id / "linux").symlink_to(ARCHIVE / build_id / "linux")
         marked = work / "archive/1.42.0.1"
-        marked.mkdir(parents=True)
-        (marked / "linux").symlink_to(ARCHIVE / "1.42.0.1/linux")
         (marked / "archived.json").write_text(json.dumps(
             {"build_id": "1.42.0.1", "patch_version": "1.42.0.1", "source_revision": "11268945",
              "server_version": "2000950", "archived_at": "2026-11-23T15:00:00Z"}))
         os.environ.setdefault("CSS_E2E_HOME", str(pathlib.Path.home() / ".cache/cssharp-e2e"))
-        config = per_build.Config(home=work / "ci", archive=work / "archive", fork=pathlib.Path(DRY_RUN_FORK),
-                                  server=DRY_RUN_SERVER, harness=work / "no-harness", data_repo=data)
+        config = per_build.Config(home=work / "ci", archive=work / "archive", fork=DRY_RUN_FORK, main=DRY_RUN_FORK,
+                                  generator=DRY_RUN_GENERATOR, server=DRY_RUN_SERVER, harness=work / "no-harness",
+                                  data_repo=data)
         out = per_build.process(marked, config)
         payload = json.loads((out / "pr.json").read_text())
         body = payload["body"]
         print(f"\n{payload['title']} {payload['labels']}\n\n{body}")
-        self.assertEqual(git(data, "show", "ci/build-11268945:snapshots/11268945/linux.json").encode(),
-                         GAMEDATA_1_41_9_7.read_bytes())
-        self.assertIn("| ok |", body)
+        proposed = git(data, "show", "ci/build-11268945:snapshots/11268945/linux.json")
+        before, after = json.loads(GAMEDATA_1_41_9_7.read_text()), json.loads(proposed)
+        for method in ISOURCE2SERVER_HEALS:
+            key = f"ISource2Server::{method}"
+            self.assertEqual(after[key]["offsets"]["linux"], before[key]["offsets"]["linux"] + 1, key)
+            self.assertIn(f"- `{key}`: slot {before[key]['offsets']['linux']} -> {after[key]['offsets']['linux']}",
+                          body)
+        for key in WINDOWLESS:  # flagged: listed for a human, left as they were
+            self.assertEqual(after[key], before[key], key)
+            self.assertIn(f"- `{key}`: no fingerprint window for linux", body)
+        self.assertEqual(proposed.encode(), GAMEDATA_1_42_0_1.read_bytes())  # nothing else differs from the seed
+        for name in ("release", "main"):
+            self.assertRegex(body, rf"\| {name} \| `[^`]+` \| ok \| \d+ passed, ")
         self.assertRegex(body, r"\+Bindings for build <build>: all \d+ resolved, 10 healed")
         for method in ISOURCE2SERVER_HEALS:
             self.assertRegex(body, rf"\n\+  Healed ISource2Server::{method}: CSource2Server \(server\) slot \d+ -> ")
