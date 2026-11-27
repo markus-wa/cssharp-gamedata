@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Feed signatures are raw bytes, never line-ending normalised.
+*.sig binary
