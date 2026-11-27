@@ -49,19 +49,22 @@ jobs:
           persist-credentials: false
       - name: Install the publisher's dependencies
         run: python3 -m venv .venv && .venv/bin/pip install -r publisher/requirements.txt
-      - name: Fetch the last published index
-        # 200: next seq follows it. 404: first publish (seq 1). Anything else fails rather than reset seq, which every
-        # server would reject as a rollback.
-        # shortcut: fetched over plain HTTP and its signature is not checked; a forged seq only skips numbers or makes
-        # this publish rejected, never accepted with old Gamedata. Check it against the public key if that matters.
+      - name: Fetch the last published index and its signature
+        # Index 200 and signature 200: next seq follows it (the publisher verifies the signature against the signing
+        # key before reading seq, and refuses otherwise). Index 404: first publish (seq 1). Anything else, a missing
+        # signature included, fails rather than reset seq, which every server would reject as a rollback.
         run: |
           if [ -z "$FEED_URL" ]; then echo "GAMEDATA_FEED_URL unset: dry run, seq 1"; exit 0; fi
-          code=$(curl -sS --max-time 30 -o previous-index.json -w '%{http_code}' "$FEED_URL/index.json")
+          mkdir -p previous
+          code=$(curl -sS --max-time 30 -o previous/index.json -w '%{http_code}' "$FEED_URL/index.json")
           case $code in
-            200) echo "PREVIOUS=--previous=previous-index.json" >>"$GITHUB_ENV" ;;
-            404) rm -f previous-index.json; echo "No published index: first publish, seq 1" ;;
+            200) ;;
+            404) rm -rf previous; echo "No published index: first publish, seq 1"; exit 0 ;;
             *) echo "::error::$FEED_URL/index.json answered HTTP $code"; exit 1 ;;
           esac
+          code=$(curl -sS --max-time 30 -o previous/index.json.sig -w '%{http_code}' "$FEED_URL/index.json.sig")
+          if [ "$code" != 200 ]; then echo "::error::$FEED_URL/index.json.sig answered HTTP $code"; exit 1; fi
+          echo "PREVIOUS=--previous=previous/index.json" >>"$GITHUB_ENV"
       - name: Build and sign
         run: |
           issued_at=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)

@@ -214,7 +214,7 @@ workflow artifact, nothing goes live. Ticket 09 adds the signing-key secret, `GA
 ## Publisher
 
 ```
-python3 publisher/publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]
+python3 publisher/publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]   # reads INDEX.sig too
 python3 publisher/publish.py pubkey KEY.pem      # public key hex (for GamedataFeedPublicKeys) and key id
 ```
 

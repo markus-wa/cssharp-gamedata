@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 import publish
 
@@ -52,18 +52,56 @@ class PublishTest(unittest.TestCase):
     def test_the_test_key_is_the_one_the_core_trusts(self):
         self.assertEqual(publish.public_key_bytes(self.key).hex(), BUILTIN_TEST_PUBLIC_KEY)
 
+    def signed(self, index, key=None):
+        """A previous index as published: its bytes and its signature file."""
+        return index, publish.sign_index(key or self.key, index)
+
     def test_first_publish_has_seq_1_and_each_publish_increments_the_last_published_seq(self):
         first = self.publish("first")
-        second = self.publish("second", previous=(first / "index.json").read_bytes())
+        second = self.publish("second", previous=((first / "index.json").read_bytes(), (first / "index.json.sig").read_bytes()))
 
         self.assertEqual(self.index(first)["seq"], 1)
         self.assertEqual(self.index(second)["seq"], 2)
-        self.assertEqual(self.index(self.publish("later", previous=b'{"seq": 41}'))["seq"], 42)
+        self.assertEqual(self.index(self.publish("later", previous=self.signed(b'{"seq": 41}')))["seq"], 42)
 
     def test_a_previous_index_without_a_seq_is_refused(self):
-        for previous in (b"not json", b"{}", b'{"seq": "7"}', b'{"seq": -1}', b'{"seq": true}'):
-            with self.subTest(previous=previous), self.assertRaisesRegex(ValueError, "previous index"):
+        for index in (b"not json", b"{}", b'{"seq": "7"}', b'{"seq": -1}', b'{"seq": true}', b'{"seq": 7.0}',
+                      b'{"seq": 9223372036854775808}'):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, "previous index has no valid seq"):
+                self.publish(previous=self.signed(index))
+
+    def test_a_previous_index_whose_signature_does_not_verify_is_refused_before_it_is_read(self):
+        index, signature = self.signed(b'{"seq": 41}')
+        other = Ed25519PrivateKey.from_private_bytes(bytes(32))
+        unprefixed = publish.key_id(publish.public_key_bytes(self.key)) + self.key.sign(index)
+        refused = {
+            "unsigned": (index, b""),
+            "index flipped": (b'{"seq": 51}', signature),
+            "signature flipped": (index, signature[:20] + bytes([signature[20] ^ 1]) + signature[21:]),
+            "other key": self.signed(index, other),
+            "other key id": (index, bytes(8) + signature[8:]),
+            "no domain prefix": (index, unprefixed),
+            "not json, unsigned": (b"not json", b""),
+        }
+        for name, previous in refused.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "previous index signature"):
                 self.publish(previous=previous)
+
+    def test_seq_never_reaches_2_to_the_63(self):
+        self.assertEqual(self.index(self.publish(previous=self.signed(b'{"seq": 9223372036854775806}')))["seq"], 2 ** 63 - 1)
+        with self.assertRaisesRegex(ValueError, r"seq would reach 2\^63"):
+            self.publish("past", previous=self.signed(b'{"seq": 9223372036854775807}'))
+
+    def test_the_command_line_reads_the_previous_signature_next_to_the_previous_index(self):
+        first = self.publish("first")
+        out = self.dir / "cli"
+        args = ["publish", "--key", str(TEST_KEY), "--issued-at", ISSUED_AT, "--previous", str(first / "index.json"),
+                "--out", str(out), str(self.root)]
+        publish.main(args)
+        self.assertEqual(self.index(out)["seq"], 2)
+        (first / "index.json.sig").unlink()
+        with self.assertRaisesRegex(SystemExit, "refused: previous index signature"):
+            publish.main(args)
 
     def test_index_lists_each_build_with_its_patch_version_and_each_snapshot_with_its_size_and_sha256(self):
         windows = b'{ "Foo": { "offsets": { "windows": 2 } } }'

@@ -4,8 +4,10 @@
   publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]
       Reads ROOT/snapshots/<SourceRevision>/{build.json, linux.json, windows.json} (ROOT defaults to this repo) and
       writes DIR/snapshots/<SourceRevision>/<os>.json, DIR/index.json and DIR/index.json.sig. seq is the previous
-      index's seq + 1 (INDEX = the last published index.json), or 1 without one. Refuses snapshots that are not
-      Gamedata JSON or exceed the core's caps, and writes nothing then.
+      index's seq + 1 (INDEX = the last published index.json, with its INDEX.sig next to it, which must verify
+      against KEY's public key before INDEX is read), or 1 without one. Refuses snapshots that are not Gamedata JSON
+      or exceed the core's caps, a previous index that does not verify, and a seq of 2^63 or more (the core rejects
+      those); it writes nothing then.
 
   publish.py pubkey KEY.pem
       Prints the Ed25519 public key (64 hex digits, as GamedataFeedPublicKeys takes it) and its key id.
@@ -24,6 +26,7 @@ import json
 import pathlib
 import sys
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
@@ -34,6 +37,8 @@ KILL_SWITCHES = "disabledEngineFeatures"
 # The core's transport caps (spec C, Transport): larger files never reach a server.
 SNAPSHOT_CAP = 1024 * 1024
 INDEX_CAP = 64 * 1024
+# The core rejects an index whose seq is 2^63 or more: never publish one.
+SEQ_LIMIT = 2 ** 63
 
 
 def load_key(path):
@@ -85,12 +90,22 @@ def check_gamedata(name, snapshot):
             raise ValueError(f"{name}: entry {key!r} is not an object")
 
 
-def previous_seq(previous):
+def verified_seq(index, signature, key):
+    """The seq of a published index whose signature file verifies against key's public key (key id, domain prefix,
+    Ed25519), checked before a byte of index is parsed. Raises ValueError otherwise: the seq of an index nobody can
+    vouch for must not decide the next seq."""
+    public_key = public_key_bytes(key)
+    if len(signature) != 72 or signature[:8] != key_id(public_key):
+        raise ValueError("previous index signature is not a signature file by this signing key")
     try:
-        seq = parse_json(previous).get("seq")
+        key.public_key().verify(signature[8:], INDEX_SIGNATURE_PREFIX + index)
+    except InvalidSignature:
+        raise ValueError("previous index signature invalid") from None
+    try:
+        seq = parse_json(index).get("seq")
     except (ValueError, AttributeError):
         seq = None
-    if type(seq) is not int or seq < 0:
+    if type(seq) is not int or not 0 <= seq < SEQ_LIMIT:
         raise ValueError("previous index has no valid seq")
     return seq
 
@@ -120,8 +135,11 @@ def read_build(build):
 
 
 def publish(root, key, previous, issued_at, out):
-    """Writes the feed for root's snapshots into out. previous is the last published index's bytes, or None."""
-    seq = 1 if previous is None else previous_seq(previous) + 1
+    """Writes the feed for root's snapshots into out. previous is the last published (index bytes, signature file
+    bytes), or None."""
+    seq = 1 if previous is None else verified_seq(*previous, key) + 1
+    if seq >= SEQ_LIMIT:
+        raise ValueError(f"seq would reach 2^63 ({seq}), which the core rejects")
     listed, files = {}, {}
     # shortcut: the index lists every build and refuses past 64 KiB (~250 builds); prune old builds from the index
     # when the data repo nears that.
@@ -165,8 +183,15 @@ def main(argv):
     if args.command == "pubkey":
         print(public_key_bytes(key).hex(), key_id(public_key_bytes(key)).hex())
         return
+    # shortcut: the previous index must verify against the signing key's own public key, so the first publish after a
+    # key rotation is refused; re-sign the last index with the new key (or publish without --previous at a seq above
+    # it) when rotating, automate that if rotations become routine.
     try:
-        publish(args.root, key, args.previous.read_bytes() if args.previous else None, args.issued_at, args.out)
+        previous = None
+        if args.previous:
+            signature = args.previous.with_name(args.previous.name + ".sig")
+            previous = (args.previous.read_bytes(), signature.read_bytes() if signature.is_file() else b"")
+        publish(args.root, key, previous, args.issued_at, args.out)
     except ValueError as error:
         raise SystemExit(f"refused: {error}")
 
