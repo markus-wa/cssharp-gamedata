@@ -1,0 +1,74 @@
+# Pull request: lint, test, and a dry run that builds and signs the feed with the test key (nothing deployed).
+# Merge to main: the publish job runs in the protected `gamedata-feed` environment, increments seq from the last
+# published index, signs, and deploys index, signature and snapshots.
+# shortcut: until ticket 09 the publish job signs with the test key and deploys to a dry-run target (a workflow
+# artifact); 09 swaps in the environment's signing-key secret, GAMEDATA_FEED_URL and the host deploy.
+name: Gamedata Feed
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every action is pinned by commit SHA
+        run: .github/check-action-pins.sh
+      - name: Install the publisher's dependencies
+        run: python3 -m venv .venv && .venv/bin/pip install -r publisher/requirements.txt
+      - name: Test
+        run: |
+          .venv/bin/python -m unittest discover -s publisher
+          .venv/bin/python -m unittest discover -s .github
+      - name: Dry run (test key, no deploy)
+        if: github.event_name == 'pull_request'
+        run: .venv/bin/python publisher/publish.py publish --key publisher/test-key.pem --out feed
+
+  publish:
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-24.04
+    environment: gamedata-feed # protected: required reviewers, holds the signing key (ticket 09)
+    concurrency:
+      group: gamedata-feed-publish # two merges must not publish the same seq
+      cancel-in-progress: false
+    env:
+      FEED_URL: ${{ vars.GAMEDATA_FEED_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the publisher's dependencies
+        run: python3 -m venv .venv && .venv/bin/pip install -r publisher/requirements.txt
+      - name: Fetch the last published index
+        # 200: next seq follows it. 404: first publish (seq 1). Anything else fails rather than reset seq, which every
+        # server would reject as a rollback.
+        # shortcut: fetched over plain HTTP and its signature is not checked; a forged seq only skips numbers or makes
+        # this publish rejected, never accepted with old Gamedata. Check it against the public key if that matters.
+        run: |
+          if [ -z "$FEED_URL" ]; then echo "GAMEDATA_FEED_URL unset: dry run, seq 1"; exit 0; fi
+          code=$(curl -sS --max-time 30 -o previous-index.json -w '%{http_code}' "$FEED_URL/index.json")
+          case $code in
+            200) echo "PREVIOUS=--previous=previous-index.json" >>"$GITHUB_ENV" ;;
+            404) rm -f previous-index.json; echo "No published index: first publish, seq 1" ;;
+            *) echo "::error::$FEED_URL/index.json answered HTTP $code"; exit 1 ;;
+          esac
+      - name: Build and sign
+        run: |
+          issued_at=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+          .venv/bin/python publisher/publish.py publish --key publisher/test-key.pem ${PREVIOUS:-} \
+            --issued-at "$issued_at" --out feed
+      - name: Deploy (dry-run target)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gamedata-feed
+          path: feed
+          if-no-files-found: error
