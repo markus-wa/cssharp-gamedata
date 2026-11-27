@@ -27,6 +27,7 @@ jobs:
       - name: Test
         run: |
           .venv/bin/python -m unittest discover -s publisher
+          .venv/bin/python -m unittest discover -s tools
           .venv/bin/python -m unittest discover -s .github
       - name: Dry run (test key, no deploy)
         if: github.event_name == 'pull_request'

@@ -1,0 +1,27 @@
+"""Opens a pull request on this data repo from the changes in a checkout. Shared by the scripts that propose Gamedata."""
+
+import subprocess
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+
+def require_clean(root):
+    """Refuses a checkout with uncommitted changes, which open() would sweep into the pull request."""
+    if git(root, "status", "--porcelain"):
+        raise SystemExit(f"{root}: uncommitted changes; commit or stash them first")
+
+
+def open(root, branch, title, body):
+    """Commits every change in ROOT to a new BRANCH off HEAD (message = title + body, the pull request's payload),
+    switches back, and opens the pull request. Without a git remote it stops after the commit and prints so."""
+    git(root, "switch", "-q", "-c", branch)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", f"{title}\n\n{body}")
+    git(root, "switch", "-q", "-")
+    if not git(root, "remote").strip():
+        print(f"{branch}: committed; no git remote, skipped gh pr create")
+        return
+    git(root, "push", "-q", "-u", "origin", branch)
+    subprocess.run(["gh", "pr", "create", "--head", branch, "--title", title, "--body", body], cwd=root, check=True)

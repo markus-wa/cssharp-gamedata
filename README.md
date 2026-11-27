@@ -12,6 +12,8 @@ snapshots/<SourceRevision>/linux.json     the Gamedata Snapshot a Linux server o
 snapshots/<SourceRevision>/windows.json   the same for Windows (optional; may lag Linux)
 publisher/publish.py                      builds and signs the feed
 publisher/fixtures/                       a tiny feed the fork's native tests verify (cross-implementation check)
+tools/upstream_intake.py                  proposes upstream's gamedata.json changes as a pull request
+tools/pull_request.py                     commits a proposal to a branch and opens its pull request
 .github/workflows/publish.yml             lint, test and dry run on PRs; publish on merge to main
 ```
 
@@ -48,6 +50,26 @@ A Kill Switch turns a broken Engine Feature or Binding off on servers without a 
 
 Kills in a snapshot stay in force on later builds that carry that snapshot forward, until a snapshot for the new
 build drops them.
+
+## Upstream intake
+
+Upstream CounterStrikeSharp still edits its bundled `gamedata.json`. After syncing the fork with upstream, run from
+a clean checkout of this repo's `main`:
+
+```
+python3 tools/upstream_intake.py --upstream-repo <fork checkout> [--ref origin/main]
+```
+
+It compares upstream's `configs/addons/counterstrikesharp/gamedata/gamedata.json` at that ref with the newest
+snapshot per OS. Each value upstream has that a snapshot lacks or holds differently is taken from upstream on a new
+branch `upstream-intake/<commit>`, in one commit whose message is the pull request: a row per key and field with
+upstream's value, ours, the snapshot and the upstream commit that set it. Keys and fields only we have (`vtable`,
+`disabledEngineFeatures`, the interface slots) are never touched, and neither is a value blanked as a kill (listed
+apart; lift it by hand). No differences, no branch. With a git remote it pushes the branch and runs `gh pr create`;
+without one it stops after the commit.
+
+Tests: `python3 -m unittest discover -s tools`. The replay of upstream's Nov 13 edits needs a fork checkout
+(`CSSHARP_FORK_REPO`, default `~/dev/other/CounterStrikeSharp`) and is skipped without one.
 
 ## What a merge publishes
 
