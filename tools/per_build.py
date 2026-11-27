@@ -102,10 +102,8 @@ class Boot:
 
     @property
     def failed(self):
-        """Did not get through the boot, or booted with an Engine Feature disabled. shortcut: failed native tests do
-        not count, the suite is flaky on the laptop server (0-6 different failures per boot of the same code); count
-        them once it is stable."""
-        return not self.ok or not ALL_AVAILABLE.search(self.record or "")
+        """Did not get through the boot, booted with an Engine Feature disabled, or failed a native test."""
+        return not self.ok or not ALL_AVAILABLE.search(self.record or "") or bool(self.failed_tests)
 
 
 @dataclasses.dataclass

@@ -140,8 +140,8 @@ branch, oldest first:
    boot), the generator's moved, flagged and warned Slot Bindings, the diff of each boot record against the previous
    build's, failed tests and, when a boot failed, the last log lines. Labels:
    - `no change`: both boots succeeded with records equal to the previous build's, and the generator moved nothing;
-   - `gamedata`: the release fails (the boot did not get through, or an Engine Feature is disabled), whatever `main`
-     does; failed native tests are listed but do not count (the suite is flaky on the laptop server);
+   - `gamedata`: the release fails (the boot did not get through, an Engine Feature is disabled, or a native test
+     failed), whatever `main` does;
    - `code regression`: only `main` fails, on the same Gamedata the release passes on: fix the fork, not the snapshot.
 
    Without a git remote it stops after the commit; the payload is also in the run directory as `pr.json` (branch,
@@ -193,10 +193,11 @@ generator build as above. The job never moves either checkout; the result table 
 - The job commits with this repo's git identity and signing settings; a signing key that needs a pinentry makes the
   timer's commit fail (visible in the journal).
 
-Tests: `python3 -m unittest discover -s tools` (boots and generator are faked). The dry run on the archived pair
-1.41.9.7 -> 1.42.0.1 runs the real generator and boots a real server twice (that checkout as both release and
-`main`); it is skipped unless `CSS_CI_DRY_RUN_FORK=<fork checkout with build-tests/gamedata-generator built>` is set
-and the archive and the 1.42.0.1 server (`~/.cache/cs2-14201`) exist. Its 1.41.9.7 snapshot
+Tests: `python3 -m unittest discover -s tools` (boots and generator are faked). The dry runs run the real generator
+and boot a real server (that checkout as both release and `main`): the archived pair 1.41.9.7 -> 1.42.0.1, and
+1.42.0.1 run twice on the seed, whose second run must be labelled `no change`; they are skipped unless
+`CSS_CI_DRY_RUN_FORK=<fork checkout with build-tests/gamedata-generator built>` is set and the archive and the
+1.42.0.1 server (`~/.cache/cs2-14201`) exist. The 1.41.9.7 snapshot
 `tools/fixtures/11228971.linux.json` is the fork generator's `carry-forward --from 1.42.0.1 --to 1.41.9.7` of the
 seed; carrying it forward again gives the seed byte for byte.
 

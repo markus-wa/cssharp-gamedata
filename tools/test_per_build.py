@@ -3,8 +3,9 @@
 
 The boots are faked by two fork checkouts (release, main) whose eng/e2e/run.sh writes a canned e2e output dir, and the
 generator by a script printing canned output, so every case runs the job as the timer does, through its real data repo,
-archive marker and pull request step. The dry run on the archived pair 1.41.9.7 -> 1.42.0.1 boots a real server twice
-and runs the real generator: laptop only, opt in with CSS_CI_DRY_RUN_FORK=<fork checkout, build-tests/ built>.
+archive marker and pull request step. The dry runs (the archived pair 1.41.9.7 -> 1.42.0.1, and 1.42.0.1 run twice
+for "no change") boot a real server and run the real generator: laptop only, opt in with
+CSS_CI_DRY_RUN_FORK=<fork checkout, build-tests/ built>.
 """
 
 import json
@@ -220,7 +221,7 @@ exit $(cat {canned}/rc)
         self.assertEqual(self.on_branch("snapshots/200/linux.json").encode(), SNAPSHOT)
         self.assertNotIn("reports/200", git(self.data, "ls-tree", "-r", "--name-only", "ci/build-200"))
 
-    def test_failed_native_tests_are_listed_and_never_no_change(self):
+    def test_failed_native_tests_are_listed_and_fail_the_boot(self):
         smoke = json.loads(json.dumps(SMOKE_OK))
         smoke.update(passed=1, failed=1)
         smoke["tests"][1]["outcome"] = "failed"
@@ -230,7 +231,7 @@ exit $(cat {canned}/rc)
         self.assertIn("1 passed, 1 failed, 1 skipped of 3", body)
         self.assertIn("- `NativeTestsPlugin.B`", body)
         self.assertIn("+  NativeTestsPlugin.B", body)
-        self.assertEqual(self.payload["labels"], [])
+        self.assertEqual(self.payload["labels"], ["gamedata"])
 
     def test_the_generators_snapshot_is_proposed_while_both_forks_boot_on_the_feeds_current_one(self):
         self.generator_result(GENERATED, MOVED_AND_HELD, rc=4)
@@ -274,8 +275,7 @@ exit $(cat {canned}/rc)
         self.assertEqual(self.payload["labels"], [])
 
     def test_a_failure_on_main_only_is_a_code_regression_and_a_failure_on_release_is_gamedata(self):
-        # A failure is a boot that did not get through, or one with an Engine Feature disabled; a failed native test
-        # alone is not (the suite is flaky on the laptop server).
+        # A failure is a boot that did not get through, one with an Engine Feature disabled, or a failed native test.
         failed_test = dict(SMOKE_OK, passed=1, failed=1,
                            tests=[dict(SMOKE_OK["tests"][0], outcome="failed")] + SMOKE_OK["tests"][1:])
         results = {
@@ -287,7 +287,7 @@ exit $(cat {canned}/rc)
         }
         cases = {("ok", "disabled"): ["code regression"], ("ok", "crash"): ["code regression"],
                  ("crash", "crash"): ["gamedata"], ("disabled", "disabled"): ["gamedata"],
-                 ("disabled", "ok"): ["gamedata"], ("ok", "failed test"): [], ("failed test", "failed test"): []}
+                 ("disabled", "ok"): ["gamedata"], ("ok", "failed test"): ["code regression"], ("failed test", "failed test"): ["gamedata"]}
         for (release, main), labels in cases.items():
             with self.subTest(release=release, main=main):
                 subprocess.run(["git", "-C", str(self.data), "branch", "-D", "ci/build-200"], capture_output=True)
@@ -376,14 +376,19 @@ WINDOWLESS = ["INetworkMessages::FindNetworkMessagePartial", "INetworkMessages::
                      "laptop only: needs CSS_CI_DRY_RUN_FORK with build-tests/gamedata-generator built, the build "
                      "archive and a 1.42.0.1 server")
 class DryRunTest(unittest.TestCase):
-    def test_1_41_9_7_to_1_42_0_1_proposes_the_regenerated_snapshot_and_boots_release_and_main(self):
+    def process_1_42_0_1(self, previous_rev, previous_patch, gamedata, records=None):
+        """Runs the job for 1.42.0.1 on a new data repo whose only snapshot is GAMEDATA as build PREVIOUS_PATCH at
+        PREVIOUS_REV, with RECORDS ({boot name: record}) as its boot records; returns (data repo, pr.json payload)."""
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work)
         data = init_repo(work / "data")
-        build = data / "snapshots/11228971"
+        build = data / "snapshots" / previous_rev
         build.mkdir(parents=True)
-        (build / "build.json").write_text('{"patchVersion": "1.41.9.7"}\n')
-        shutil.copy(GAMEDATA_1_41_9_7, build / "linux.json")
+        (build / "build.json").write_text(json.dumps({"patchVersion": previous_patch}) + "\n")
+        shutil.copy(gamedata, build / "linux.json")
+        for name, record in (records or {}).items():
+            (data / "reports" / previous_rev).mkdir(parents=True, exist_ok=True)
+            (data / "reports" / previous_rev / f"{name}.linux.txt").write_text(record)
         commit_all(data)
         # Both archived builds (the generator reads them); the archiver's event only for 1.42.0.1.
         for build_id in ("1.41.9.7", "1.42.0.1"):
@@ -399,8 +404,22 @@ class DryRunTest(unittest.TestCase):
                                   data_repo=data)
         out = per_build.process(marked, config)
         payload = json.loads((out / "pr.json").read_text())
+        print(f"\n{payload['title']} {payload['labels']}\n\n{payload['body']}")
+        return data, payload
+
+    def test_1_42_0_1_booted_twice_is_no_change(self):
+        # The same build, Gamedata and code booted twice (the seed as an older build of the same PatchVersion, so the
+        # generator moves nothing): the second boot records equal the first's. Needs a stable native suite.
+        data, first = self.process_1_42_0_1("11268944", "1.42.0.1", GAMEDATA_1_42_0_1)
+        records = {name: git(data, "show", f"ci/build-11268945:reports/11268945/{name}.linux.txt")
+                   for name in ("release", "main")}
+        self.assertEqual(first["labels"], [])  # no boot records to compare with yet
+        _, second = self.process_1_42_0_1("11268944", "1.42.0.1", GAMEDATA_1_42_0_1, records)
+        self.assertEqual(second["labels"], ["no change"])
+
+    def test_1_41_9_7_to_1_42_0_1_proposes_the_regenerated_snapshot_and_boots_release_and_main(self):
+        data, payload = self.process_1_42_0_1("11228971", "1.41.9.7", GAMEDATA_1_41_9_7)
         body = payload["body"]
-        print(f"\n{payload['title']} {payload['labels']}\n\n{body}")
         proposed = git(data, "show", "ci/build-11268945:snapshots/11268945/linux.json")
         before, after = json.loads(GAMEDATA_1_41_9_7.read_text()), json.loads(proposed)
         for method in ISOURCE2SERVER_HEALS:
