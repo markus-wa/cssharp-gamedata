@@ -8,10 +8,12 @@ requests; a human merges; a merge publishes a signed feed that servers verify be
 
 ```
 snapshots/<SourceRevision>/build.json     {"patchVersion": "1.42.0.1"}, the human label for the build
-snapshots/<SourceRevision>/linux.json     the Gamedata Snapshot a Linux server on that build boots on
+snapshots/<SourceRevision>/linux.json     the source of the Gamedata Snapshot a Linux server on that build boots on
 snapshots/<SourceRevision>/windows.json   the same for Windows (optional; may lag Linux)
 publisher/publish.py                      builds and signs the feed
-publisher/fixtures/                       a tiny feed the fork's native tests verify (cross-implementation check)
+publisher/snapshots.py                    this layout (OSes, builds in SourceRevision order, newest snapshot per OS)
+publisher/fixtures/source/                a tiny snapshots/ tree, and fixtures/feed/ its published feed, which the
+                                          fork's native tests verify (cross-implementation check)
 tools/upstream_intake.py                  proposes upstream's gamedata.json changes as a pull request
 tools/pull_request.py                     commits a proposal to a branch and opens its pull request
 tools/per_build.py                        CI per build: proposes a snapshot for each newly archived CS2 build
@@ -22,21 +24,23 @@ reports/<SourceRevision>/release.linux.txt  CI's boot record of the build (not p
 
 `SourceRevision` is the `SourceRevision=` line of the build's `game/csgo/steam.inf`. A snapshot is a complete
 `gamedata.json` in today's shape (top-level entries with `signatures`, `offsets`, `vtable`) plus the optional
-`disabledEngineFeatures` list. It is never a delta.
+`disabledEngineFeatures` list. It is never a delta. The files here are the editable sources; what a merge publishes
+from them is immutable (see What a merge publishes).
 
 The first snapshot, `snapshots/11268945` (1.42.0.1), is the fork's bundled `gamedata.json` as of spec C ticket 08,
 identical for both OSes (each OS reads its own keys from it).
 
 The fork's bundled `gamedata.json` is generated from here (`eng/gamedata/bundle.py` in the fork): each OS's release
 package carries that OS's newest snapshot plus a top-level `"sourceRevision"` stamp, and the release embeds the last
-published `seq` as its floor. Never put the stamp in a snapshot (the publisher refuses it). The fork's CI fails when
+published `seq` as its floor (after verifying the published index's signature). Never put the stamp in a snapshot (the publisher refuses it). The fork's CI fails when
 its committed copy (the Linux one) differs from the newest Linux snapshot here, so a merge that changes it needs a
 matching fork commit before the fork's next CI run.
 
 ## Edit a snapshot
 
-1. Edit `snapshots/<SourceRevision>/<os>.json` for the build you are fixing. For a new build, copy the previous
-   build's directory to the new `SourceRevision` and set its `build.json` `patchVersion`.
+1. Edit the source snapshot `snapshots/<SourceRevision>/<os>.json` for the build you are fixing. For a new build,
+   copy the previous build's directory to the new `SourceRevision` and set its `build.json` `patchVersion`. The
+   snapshot servers already have stays as it is: the merge publishes your edit as a new immutable snapshot.
 2. Check it locally: `python3 publisher/publish.py publish --key publisher/test-key.pem --out /tmp/feed`.
    It refuses (and says which file) anything the core would not take: invalid JSON, a top-level value that is not an
    object, a malformed kill list, a snapshot over 1 MiB, an index over 64 KiB, an unexpected file name.
@@ -147,8 +151,11 @@ A boot, test or generator failure never stops the job: it is the pull request's 
 (unreadable marker, no older snapshot) skips the build, and the next scan retries it.
 
 shortcut: the server boots on the snapshot installed as its bundled `gamedata.json` (feed off), not by fetching the
-published feed: a fresh server has no cache to carry forward from. Boot with the feed on once ticket 09 publishes
-one. shortcut: two builds archived before the first pull request merges both carry forward from `main`.
+published feed (a fresh server has no cache to carry forward from), until ticket 09 publishes a feed: then boot with
+the feed on.
+
+shortcut: two builds archived before the first pull request merges both carry forward from `main`, until
+back-to-back builds happen often enough to stack proposals on the open pull request's branch.
 
 ### Runbook (laptop; owner: Markus)
 
@@ -197,13 +204,17 @@ seed; carrying it forward again gives the seed byte for byte.
 
 On a merge to `main`, the `publish` job runs in the protected `gamedata-feed` environment and:
 
-1. fetches the last published `index.json` and sets `seq` to its `seq` + 1 (1 for the very first publish; any other
-   fetch failure stops the publish, because a lower `seq` is rejected by every server as a rollback);
+1. fetches the last published `index.json` and `index.json.sig`, verifies the signature against the signing key's
+   public key before reading anything from the index, and sets `seq` to its `seq` + 1 (1 for the very first publish,
+   when there is no index). A missing or invalid signature or any other fetch failure stops the publish, because a
+   lower `seq` is rejected by every server as a rollback; a `seq` of 2^63 or more is never produced;
 2. builds `index.json` from every snapshot here: per `SourceRevision` its `patchVersion` and per OS
    `{file, size, sha256}`, plus `seq` and `issued_at` (the merge commit's time, so a re-run gives the same bytes);
 3. signs it: `index.json.sig` = 8-byte key id (first 8 bytes of sha256 of the public key) + Ed25519 signature over
    `"cssharp-gamedata-index-v1\0"` + the index bytes;
-4. deploys `index.json`, `index.json.sig` and `snapshots/<SourceRevision>/<os>.json`.
+4. deploys `index.json`, `index.json.sig` and each snapshot as `snapshots/<SourceRevision>/<os>.<hash>.json`, `<hash>`
+   being the first 16 hex digits of its sha256 (the index's `file`). A published snapshot is immutable: an edited
+   source publishes under a new name, so a server or CDN never meets two contents under one name.
 
 Servers boot on it from their next restart.
 
@@ -230,13 +241,16 @@ build otherwise.
 
 ## Cross-implementation fixtures
 
-`publisher/fixtures` is published in place by the publisher and checked byte for byte by its tests. The fork keeps a
-copy at `tests/native/fixtures/gamedata-feed`, which its native verifier must accept (and reject when mutated). After
-a change to the publisher's output, regenerate and copy it over, then run the fork's native tests (the fork's CI fails
-while its copy differs from this one):
+`publisher/fixtures/feed` is the publisher's output for `publisher/fixtures/source`, checked file set and bytes by its
+tests. The fork keeps a copy of `feed/` at `tests/native/fixtures/gamedata-feed`, which its native verifier must
+accept (and reject when mutated); the fork's `eng/gamedata/bundle.py check` fails its CI while that copy differs from
+`publisher/fixtures/feed`. After a change to the publisher's output, regenerate and copy it over, then run the fork's
+native tests:
 
 ```
+rm -r publisher/fixtures/feed
 python3 publisher/publish.py publish --key publisher/test-key.pem --issued-at 2026-11-27T00:00:00Z \
-    --out publisher/fixtures publisher/fixtures
-cp -r publisher/fixtures/. <fork>/tests/native/fixtures/gamedata-feed/
+    --out publisher/fixtures/feed publisher/fixtures/source
+rm -r <fork>/tests/native/fixtures/gamedata-feed && mkdir <fork>/tests/native/fixtures/gamedata-feed
+cp -r publisher/fixtures/feed/. <fork>/tests/native/fixtures/gamedata-feed/
 ```
