@@ -27,6 +27,12 @@ reports/<SourceRevision>/release.linux.txt  CI's boot record of the build (not p
 The first snapshot, `snapshots/11268945` (1.42.0.1), is the fork's bundled `gamedata.json` as of spec C ticket 08,
 identical for both OSes (each OS reads its own keys from it).
 
+The fork's bundled `gamedata.json` is generated from here (`eng/gamedata/bundle.py` in the fork): each OS's release
+package carries that OS's newest snapshot plus a top-level `"sourceRevision"` stamp, and the release embeds the last
+published `seq` as its floor. Never put the stamp in a snapshot (the publisher refuses it). The fork's CI fails when
+its committed copy (the Linux one) differs from the newest Linux snapshot here, so a merge that changes it needs a
+matching fork commit before the fork's next CI run.
+
 ## Edit a snapshot
 
 1. Edit `snapshots/<SourceRevision>/<os>.json` for the build you are fixing. For a new build, copy the previous
@@ -226,7 +232,8 @@ build otherwise.
 
 `publisher/fixtures` is published in place by the publisher and checked byte for byte by its tests. The fork keeps a
 copy at `tests/native/fixtures/gamedata-feed`, which its native verifier must accept (and reject when mutated). After
-a change to the publisher's output, regenerate and copy it over, then run the fork's native tests:
+a change to the publisher's output, regenerate and copy it over, then run the fork's native tests (the fork's CI fails
+while its copy differs from this one):
 
 ```
 python3 publisher/publish.py publish --key publisher/test-key.pem --issued-at 2026-11-27T00:00:00Z \
