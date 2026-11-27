@@ -118,6 +118,15 @@ class PublishTest(unittest.TestCase):
             self.assertEqual((out / build["linux"]["file"]).read_bytes(), SNAPSHOT)
         self.assertEqual(self.index(out)["issued_at"], ISSUED_AT)
 
+    def test_published_snapshots_are_named_by_their_content_so_an_edit_publishes_a_new_file(self):
+        first = self.index(self.publish("first"))["builds"]["11268945"]["linux"]["file"]
+        edited = b'{ "Foo": { "offsets": { "linux": 3 } } }'
+        (self.root / "snapshots" / "11268945" / "linux.json").write_bytes(edited)
+        second = self.index(self.publish("second"))["builds"]["11268945"]["linux"]["file"]
+
+        self.assertEqual(first, f"snapshots/11268945/linux.{hashlib.sha256(SNAPSHOT).hexdigest()[:16]}.json")
+        self.assertEqual(second, f"snapshots/11268945/linux.{hashlib.sha256(edited).hexdigest()[:16]}.json")
+
     def test_signature_file_is_key_id_and_a_signature_over_prefix_and_index(self):
         out = self.publish()
         index = (out / "index.json").read_bytes()
@@ -157,7 +166,8 @@ class PublishTest(unittest.TestCase):
     def test_a_snapshot_with_entries_and_a_kill_list_is_accepted(self):
         snapshot = b'{ "Foo": {}, "disabledEngineFeatures": [{ "id": "cssharp.x/y", "reason": "crashes on 1.42" }] }'
         (self.root / "snapshots" / "11268945" / "linux.json").write_bytes(snapshot)
-        self.assertEqual((self.publish() / "snapshots" / "11268945" / "linux.json").read_bytes(), snapshot)
+        out = self.publish()
+        self.assertEqual((out / self.index(out)["builds"]["11268945"]["linux"]["file"]).read_bytes(), snapshot)
 
     def test_a_snapshot_over_1_mib_is_refused(self):
         filler = b'{ "Foo": { "pad": "' + b"x" * (1024 * 1024) + b'" } }'
@@ -184,11 +194,15 @@ class PublishTest(unittest.TestCase):
         self.assertRefused("snapshots/latest")
 
     def test_the_cross_implementation_fixtures_are_what_the_publisher_produces(self):
-        # CounterStrikeSharp's native tests verify a copy of publisher/fixtures (tests/native/fixtures/gamedata-feed).
+        # CounterStrikeSharp's native tests verify a copy of publisher/fixtures/feed (tests/native/fixtures/gamedata-feed),
+        # the publisher's output for publisher/fixtures/source.
         out = self.dir / "fixtures"
-        publish.publish(FIXTURES, self.key, None, ISSUED_AT, out)
-        for name in ("index.json", "index.json.sig"):
-            self.assertEqual((out / name).read_bytes(), (FIXTURES / name).read_bytes(), name)
+        publish.publish(FIXTURES / "source", self.key, None, ISSUED_AT, out)
+
+        def files(root):
+            return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+        self.assertEqual(files(out), files(FIXTURES / "feed"))
 
     def test_the_snapshots_in_this_repo_publish(self):
         out = self.dir / "repo-feed"

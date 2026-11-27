@@ -3,7 +3,7 @@
 
   publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]
       Reads ROOT/snapshots/<SourceRevision>/{build.json, linux.json, windows.json} (ROOT defaults to this repo) and
-      writes DIR/snapshots/<SourceRevision>/<os>.json, DIR/index.json and DIR/index.json.sig. seq is the previous
+      writes DIR/snapshots/<SourceRevision>/<os>.<hash>.json, DIR/index.json and DIR/index.json.sig. seq is the previous
       index's seq + 1 (INDEX = the last published index.json, with its INDEX.sig next to it, which must verify
       against KEY's public key before INDEX is read), or 1 without one. Refuses snapshots that are not Gamedata JSON
       or exceed the core's caps, a previous index that does not verify, and a seq of 2^63 or more (the core rejects
@@ -12,7 +12,9 @@
   publish.py pubkey KEY.pem
       Prints the Ed25519 public key (64 hex digits, as GamedataFeedPublicKeys takes it) and its key id.
 
-Index bytes are deterministic for the same input. The signature file is the key id (first 8 bytes of sha256 of the
+A published snapshot is immutable: its file name carries the first 16 hex digits of its sha256 (<hash>), so an edited
+source snapshot publishes as a new file and a cached old copy can never be served under the new name. Index bytes are
+deterministic for the same input. The signature file is the key id (first 8 bytes of sha256 of the
 public key) followed by the Ed25519 signature over b"cssharp-gamedata-index-v1\\0" + the index bytes.
 
 Keys are PEM Ed25519 private keys (openssl genpkey -algorithm ed25519). test-key.pem next to this script is the test
@@ -148,10 +150,9 @@ def publish(root, key, previous, issued_at, out):
         patch_version, snapshots = read_build(build)
         entry = listed[build.name] = {"patchVersion": patch_version}
         for os_name, snapshot in snapshots.items():
-            # shortcut: a snapshot's URL is per build, not per content, so an edit can meet a CDN-cached old copy
-            # (hash mismatch, the core falls back) until caches expire; use content-addressed names if hosting shows it.
-            file = f"snapshots/{build.name}/{os_name}.json"
-            entry[os_name] = {"file": file, "size": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
+            sha256 = hashlib.sha256(snapshot).hexdigest()
+            file = f"snapshots/{build.name}/{os_name}.{sha256[:16]}.json"
+            entry[os_name] = {"file": file, "size": len(snapshot), "sha256": sha256}
             files[file] = snapshot
 
     index = (json.dumps({"seq": seq, "issued_at": issued_at, "builds": listed}, indent=2, sort_keys=True) + "\n").encode()
