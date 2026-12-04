@@ -121,6 +121,19 @@ class PublishTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "refused: previous index signature"):
                 publish.main(args)
 
+    def test_trust_key_replaces_the_production_keys_for_the_previous_index_so_a_test_feed_continues_its_seq(self):
+        first = self.publish("first")
+        args = ["publish", "--key", str(TEST_KEY), "--issued-at", ISSUED_AT, "--previous", str(first / "index.json"),
+                "--out", str(self.dir / "cli"), str(self.root)]
+        publish.main(args + ["--trust-key", BUILTIN_TEST_PUBLIC_KEY])
+        self.assertEqual(self.index(self.dir / "cli")["seq"], 2)
+        # Replaces, not adds: an index by a production key no longer verifies.
+        with self.assertRaisesRegex(SystemExit, "refused: previous index signature is not .* by a trusted key"):
+            publish.main(args + ["--trust-key", PRODUCTION_PUBLIC_KEYS[0]])
+        for bad in ("7a8d", "zz" * 32):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                publish.main(args + ["--trust-key", bad])
+
     def test_index_lists_each_build_with_its_patch_version_and_each_snapshot_with_its_size_and_sha256(self):
         windows = b'{ "Foo": { "offsets": { "windows": 2 } } }'
         self.add_build("11228971", "1.41.9.7", linux=SNAPSHOT, windows=windows)

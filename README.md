@@ -330,6 +330,7 @@ CI key. Rotate the backup key the same way, without step 4.
 
 ```
 python3 publisher/publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]   # reads INDEX.sig too
+python3 publisher/publish.py publish ... --previous INDEX --trust-key PUBKEY   # test feeds: verify INDEX.sig against PUBKEY instead of the production keys
 python3 publisher/publish.py pubkey KEY.pem      # public key hex (for GamedataFeedPublicKeys) and key id
 ```
 
