@@ -1,0 +1,6 @@
+Bindings for build <build>: all 116 resolved, 4 unverified
+Engine Features for build <build>: all 72 available
+  Gamedata: bundled gamedata.json
+  4 Slot Binding(s) unverified (no Vtable Check on this platform or no fingerprint window in Gamedata): CSchemaSystem::FindTypeScopeForModule, CSchemaSystem::GlobalTypeScope, INetworkMessages::FindNetworkMessageById, INetworkMessages::FindNetworkMessagePartial
+
+Failed native tests:
