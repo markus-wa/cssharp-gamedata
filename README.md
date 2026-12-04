@@ -210,7 +210,8 @@ generator build as above. The job never moves either checkout; the result table 
 Tests: `python3 -m unittest discover -s tools` (boots and generator are faked). The dry runs run the real generator
 and boot a real server (that checkout as both release and `main`): the archived pair 1.41.9.7 -> 1.42.0.1, and
 1.42.0.1 run twice on the seed, whose second run must be labelled `no change` (with a Proxy Mode checkout also the
-proxy boot and the job `proxy-metamod`; never `third-party`, `CSS_CI_THIRD_PARTY` is not read there); they are skipped unless
+proxy boot and the job `proxy-metamod`; never `third-party`: `CSS_CI_THIRD_PARTY` is not read there and the job
+drops `CSS_E2E_MM_ADDONS` from the e2e harness's environment); they are skipped unless
 `CSS_CI_DRY_RUN_FORK=<fork checkout with build-tests/gamedata-generator built>` is set and the archive and the
 1.42.0.1 server (`~/.cache/cs2-14201`) exist. The 1.41.9.7 snapshot
 `tools/fixtures/11228971.linux.json` is the fork generator's `carry-forward --from 1.42.0.1 --to 1.41.9.7` of the

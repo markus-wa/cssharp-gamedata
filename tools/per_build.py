@@ -311,7 +311,9 @@ def coexist(run):
 
 def third_party(run):
     """The pinned third-party releases in Plugin Mode (the reference) and Proxy Mode. They lag game updates: when they
-    fail in Plugin Mode too, or cannot be fetched, the Proxy Mode row says nothing about CounterStrikeSharp."""
+    fail in Plugin Mode too, or cannot be fetched, the Proxy Mode row says nothing about CounterStrikeSharp.
+    shortcut: the reference row does not check MetaFactory("MultiAddonManager003"), so a MultiAddonManager that loads
+    without its interface fails the job; add that check to coexistence.sh's Plugin Mode row if it ever does."""
     def job(outcome, why, failures=""):
         return Job("third-party", THIRD_PARTY, outcome, why, failures)
     if not run.config.third_party:
@@ -375,7 +377,10 @@ def feed_gamedata(run):
 
 
 def e2e_env(run):
-    env = dict(os.environ, CSS_E2E_SERVER_SRC=str(run.config.server))
+    """eng/e2e's environment: ours without CSS_E2E_MM_ADDONS, which makes coexistence.sh run third-party plugins; only
+    the opted-in "third-party" job sets it."""
+    env = {key: value for key, value in os.environ.items() if key != "CSS_E2E_MM_ADDONS"}
+    env["CSS_E2E_SERVER_SRC"] = str(run.config.server)
     env.setdefault("CSS_E2E_HOME", str(run.config.home / "e2e"))
     return env
 

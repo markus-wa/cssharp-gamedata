@@ -283,6 +283,18 @@
       "linux": "55 48 89 E5 41 55 49 89 CD 41 54 49 89 FC 53 BB"
     }
   },
+  "CGameEntitySystem_AddListenerEntity": {
+    "signatures": {
+      "library": "server",
+      "linux": "55 48 89 E5 41 55 49 89 FD 41 54 53 48 89 F3 48 83 EC 08 8B 8F ? ? ? ? 4C 63 E1 85 C9 7E ? 48 8B 97 ? ? ? ? 4C 63 E1 31 C0 EB ? 66 90 48 83 C0 01 4C 39 E0 74 ? 48 39 1C C2 75 F1"
+    }
+  },
+  "CGameEntitySystem_RemoveListenerEntity": {
+    "signatures": {
+      "library": "server",
+      "linux": "55 48 89 E5 53 48 89 FB 48 83 EC 08 8B BF ? ? ? ? 85 FF 7E ? 48 8B 93 ? ? ? ? 48 63 CF 31 C0 EB ? 66 66 2E 0F 1F 84 00 00 00 00 00 90 48 83 C0 01 48 39 C8 74 ? 48 39 34 C2 75 F1 89 F9 29 C1 83 E9 01 85 C9 7F ? 83 EF 01 89 BB"
+    }
+  },
   "LegacyGameEventListener": {
     "signatures": {
       "library": "server",

@@ -380,6 +380,15 @@ cat {self.dir}/canned/fetch.out; cat {self.dir}/canned/fetch.err >&2; exit $(cat
         self.assertFalse((self.dir / "mm_addons").exists())
         self.assertEqual(self.payload["labels"], ["no change"])
 
+    def test_third_party_plugins_from_the_callers_environment_are_never_loaded_unless_opted_in(self):
+        os.environ["CSS_E2E_MM_ADDONS"] = "/elsewhere/cs2fixes"
+        self.addCleanup(os.environ.pop, "CSS_E2E_MM_ADDONS")
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.run_job()
+        self.assertFalse((self.dir / "mm_addons").exists())
+        self.assertIn("| **pass** | rows plugin, proxy, proxy unload, proxy late |", self.job("proxy-metamod"))
+        self.assertIn("| **not run** |", self.job("third-party"))
+
     def test_third_party_loads_the_fetched_releases_and_passes_when_both_rows_pass(self):
         self.config.third_party = True
         self.run_job()
