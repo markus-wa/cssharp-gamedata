@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for per_build.py: python3 -m unittest discover -s tools
 
-The boots are faked by two fork checkouts (release, main) whose eng/e2e/run.sh writes a canned e2e output dir, and the
-generator by a script printing canned output, so every case runs the job as the timer does, through its real data repo,
+The boots are faked by two fork checkouts (release, main) whose eng/e2e/run.sh writes a canned e2e output dir (main's
+also eng/e2e/cases/coexistence.sh and fetch-mm-addons.sh, printing canned results), and the generator by a script
+printing canned output, so every case runs the job as the timer does, through its real data repo,
 archive marker and pull request step. The dry runs (the archived pair 1.41.9.7 -> 1.42.0.1, and 1.42.0.1 run twice
 for "no change") boot a real server and run the real generator: laptop only, opt in with
 CSS_CI_DRY_RUN_FORK=<fork checkout, build-tests/ built>.
@@ -52,6 +53,8 @@ DISABLED_REPORT = """\
   Chat: Host_Say (not found)
   Gamedata: bundled gamedata.json
 """
+FIRST_PARTY_ROWS = ["plugin", "proxy", "proxy unload", "proxy late"]
+THIRD_PARTY_ROWS = ["third-party plugin", "third-party proxy"]
 SNAPSHOT = b'{ "Foo": { "offsets": { "linux": 1, "windows": 2 } } }\n'
 GENERATED = b'{ "Foo": { "offsets": { "linux": 2, "windows": 2 } } }\n'
 UNMOVED = "carried 1 Slot Binding(s) from 1.0.0 to 2.0.0 (1 unmoved), held 0\n"
@@ -103,9 +106,10 @@ class PerBuildTest(unittest.TestCase):
         (self.data / "reports/100").mkdir(parents=True)
         (self.data / "reports/100/release.linux.txt").write_text(OLD_RECORD)
         (self.data / "reports/100/main.linux.txt").write_text(OLD_RECORD)
+        (self.data / "reports/100/proxy.linux.txt").write_text(OLD_RECORD)
         commit_all(self.data)
         self.fork = self.fake_fork("release")
-        self.main = self.fake_fork("main", commits_after_tag=1)
+        self.main = self.fake_fork("main", commits_after_tag=1, proxy_mode=True)
         self.generator = self.dir / "gamedata-generator"
         executable(self.generator, f"""#!/usr/bin/env bash
 printf '%s\\n' "$@" >{self.dir}/generator.args
@@ -119,17 +123,34 @@ exit $(cat {self.dir}/generator.rc)
                                        harness=self.dir / "no-harness", data_repo=self.data)
         steam_inf(self.config.server, "200")
         self.boot_result(HEALED_REPORT, SMOKE_OK)
+        self.coexistence_result("first", {row: "PASS" for row in FIRST_PARTY_ROWS})
+        self.coexistence_result("third", {row: "PASS" for row in THIRD_PARTY_ROWS})
+        self.fetch_result("/fetched/cs2fixes /fetched/multiaddonmanager")
 
-    def fake_fork(self, name, commits_after_tag=0):
-        """A fork checkout at tag v9.9.9 (+ commits) whose run.sh copies canned/NAME into its --out dir."""
+    def fake_fork(self, name, commits_after_tag=0, proxy_mode=False):
+        """A fork checkout at tag v9.9.9 (+ commits) whose run.sh copies canned/NAME (canned/GAMEINFO for --gameinfo)
+        into its --out dir. With PROXY_MODE, coexistence.sh prints canned/coexistence-{first,third} (third: with
+        CSS_E2E_MM_ADDONS set) as its results dir and fetch-mm-addons.sh prints canned/fetch.out."""
         fork = init_repo(self.dir / name)
-        canned = self.dir / "canned" / name
-        canned.mkdir(parents=True)
+        (self.dir / "canned" / name).mkdir(parents=True)
         executable(fork / "eng/e2e/run.sh", f"""#!/usr/bin/env bash
-while [ $# -gt 0 ]; do case $1 in --gamedata) gd=$2; shift ;; --out) out=$2; shift ;; esac; shift; done
-mkdir -p "$out" && cp -r {canned}/. "$out"/ && cp "$gd" "$out/gamedata.installed.json"
+canned={self.dir}/canned/{name}
+while [ $# -gt 0 ]; do case $1 in --gamedata) gd=$2; shift ;; --out) out=$2; shift ;;
+    --gameinfo) canned={self.dir}/canned/$2; shift ;; esac; shift; done
+mkdir -p "$out" && cp -r "$canned"/. "$out"/ && cp "$gd" "$out/gamedata.installed.json"
 touch {self.dir}/booted
-exit $(cat {canned}/rc)
+exit $(cat "$canned"/rc)
+""")
+        if proxy_mode:
+            executable(fork / "eng/e2e/cases/coexistence.sh", f"""#!/usr/bin/env bash
+printf '%s\\n' "$@" >{self.dir}/coexistence.args
+kind=first
+[ -n "${{CSS_E2E_MM_ADDONS:-}}" ] && kind=third && echo "$CSS_E2E_MM_ADDONS" >{self.dir}/mm_addons
+echo "coexistence results ({self.dir}/canned/coexistence-$kind)"
+cat {self.dir}/canned/coexistence-$kind/results.txt
+""")
+            executable(fork / "eng/e2e/fetch-mm-addons.sh", f"""#!/usr/bin/env bash
+cat {self.dir}/canned/fetch.out; cat {self.dir}/canned/fetch.err >&2; exit $(cat {self.dir}/canned/fetch.rc)
 """)
         commit_all(fork)
         git(fork, "tag", "v9.9.9")
@@ -150,9 +171,28 @@ exit $(cat {canned}/rc)
         for os_name, snapshot in snapshots.items():
             (build / f"{os_name}.json").write_bytes(snapshot)
 
-    def boot_result(self, console, smoke, status="ok", rc=0, boots=("release", "main")):
+    def coexistence_result(self, kind, rows, failures=""):
+        """coexistence.sh's results.txt (row, PASS or FAIL, output dir) and failures.txt for KIND, first or third."""
+        results = self.dir / "canned" / f"coexistence-{kind}"
+        results.mkdir(parents=True, exist_ok=True)
+        (results / "results.txt").write_text(f"coexistence results ({results})\nrow                    result output\n" +
+                                             "".join(f"{row:<22} {result:<6} /runs/{row}\n" for row, result in rows.items()) +
+                                             "build: abc\n")
+        (results / "failures.txt").write_text(failures)
+
+    def fetch_result(self, out, rc=0, err=""):
+        for name, text in (("fetch.out", out), ("fetch.rc", str(rc)), ("fetch.err", err)):
+            (self.dir / "canned" / name).write_text(text)
+
+    def job(self, name):
+        rows = [line for line in self.payload["body"].splitlines() if line.startswith(f"| {name} | ")]
+        self.assertEqual(len(rows), 1, self.payload["body"])
+        return rows[0]
+
+    def boot_result(self, console, smoke, status="ok", rc=0, boots=("release", "main", "proxy")):
         for name in boots:
             canned = self.dir / "canned" / name
+            canned.mkdir(parents=True, exist_ok=True)
             (canned / "server-console.log").write_text(console)
             (canned / "summary.txt").write_text(f"status: {status}\nexit: {rc}\n")
             (canned / "rc").write_text(str(rc))
@@ -297,6 +337,90 @@ exit $(cat {canned}/rc)
                 self.run_job()
                 self.assertEqual(self.payload["labels"], labels)
 
+    def test_main_boots_in_proxy_mode_too_with_its_own_boot_record(self):
+        out = self.run_job()
+        self.assertRegex(self.payload["body"], r"\| proxy \| `v9\.9\.9-1-g[0-9a-f]+` \| ok \| 2 passed, 0 failed, 1 skipped of 3 \|")
+        self.assertEqual((out / "proxy/gamedata.installed.json").read_bytes(), SNAPSHOT)
+        self.assertIn("healed", self.on_branch("reports/200/proxy.linux.txt"))
+        self.assertIn("### Boot record diff (proxy)", self.payload["body"])
+
+    def test_a_failure_in_proxy_mode_only_is_a_code_regression(self):
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK, boots=["release", "main"])
+        self.boot_result(DISABLED_REPORT, SMOKE_OK, boots=["proxy"])
+        self.run_job()
+        self.assertEqual(self.payload["labels"], ["code regression"])
+
+    def test_proxy_mode_under_metamod_runs_the_first_party_coexistence_rows_on_the_feeds_gamedata(self):
+        self.run_job()
+        self.assertIn("| proxy-metamod | Plugin Mode and Proxy Mode under Metamod, with the fixture Metamod plugin | "
+                      "**pass** | rows plugin, proxy, proxy unload, proxy late |", self.payload["body"])
+        args = (self.dir / "coexistence.args").read_text().splitlines()
+        self.assertEqual(args[0], "--gamedata")
+        self.assertTrue(args[1].endswith("/snapshots/100/linux.json"), args)
+
+    def test_a_failed_coexistence_row_fails_its_job_and_is_a_code_regression(self):
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.coexistence_result("first", dict({row: "PASS" for row in FIRST_PARTY_ROWS}, proxy="FAIL"),
+                                "coexistence: proxy: server exit code 139 at quit\n")
+        self.run_job()
+        self.assertIn("| proxy-metamod |", self.job("proxy-metamod"))
+        self.assertIn("| **fail** | failed rows: proxy |", self.job("proxy-metamod"))
+        self.assertIn("coexistence: proxy: server exit code 139 at quit", self.payload["body"])
+        self.assertEqual(self.payload["labels"], ["code regression"])
+
+    def test_coexistence_without_results_fails_its_job(self):
+        executable(self.main / "eng/e2e/cases/coexistence.sh", "#!/usr/bin/env bash\necho e2e: missing tool: jq >&2; exit 1\n")
+        self.run_job()
+        self.assertRegex(self.job("proxy-metamod"), r"\*\*fail\*\* \| eng/e2e/cases/coexistence.sh reported no rows")
+
+    def test_third_party_runs_only_when_opted_in(self):
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.run_job()
+        self.assertIn("| **not run** | CSS_CI_THIRD_PARTY is not 1", self.job("third-party"))
+        self.assertFalse((self.dir / "mm_addons").exists())
+        self.assertEqual(self.payload["labels"], ["no change"])
+
+    def test_third_party_loads_the_fetched_releases_and_passes_when_both_rows_pass(self):
+        self.config.third_party = True
+        self.run_job()
+        self.assertEqual((self.dir / "mm_addons").read_text().strip(), "/fetched/cs2fixes /fetched/multiaddonmanager")
+        self.assertIn("| **pass** | rows third-party plugin, third-party proxy |", self.job("third-party"))
+
+    def test_a_third_party_plugin_failing_in_plugin_mode_too_is_inconclusive_not_a_failure(self):
+        self.config.third_party = True
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.coexistence_result("third", {row: "FAIL" for row in THIRD_PARTY_ROWS},
+                                "coexistence: third-party plugin: meta list does not show CS2Fixes running\n")
+        self.run_job()
+        self.assertIn("| **inconclusive** | they fail in Plugin Mode too", self.job("third-party"))
+        self.assertIn("meta list does not show CS2Fixes running", self.payload["body"])
+        self.assertEqual(self.payload["labels"], ["no change"])
+
+    def test_third_party_releases_that_cannot_be_fetched_are_inconclusive(self):
+        self.config.third_party = True
+        self.fetch_result("", rc=1, err="fetch-mm-addons: https://x/CS2Fixes.tar.gz does not match its pinned sha256\n")
+        self.run_job()
+        self.assertIn("| **inconclusive** | could not fetch the pinned releases: fetch-mm-addons: https://x/CS2Fixes.tar.gz "
+                      "does not match its pinned sha256 |", self.job("third-party"))
+        self.assertFalse((self.dir / "mm_addons").exists())
+
+    def test_third_party_failing_in_proxy_mode_only_is_a_code_regression(self):
+        self.config.third_party = True
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.coexistence_result("third", {"third-party plugin": "PASS", "third-party proxy": "FAIL"})
+        self.run_job()
+        self.assertIn("| **fail** | row third-party proxy fails where Plugin Mode passes", self.job("third-party"))
+        self.assertEqual(self.payload["labels"], ["code regression"])
+
+    def test_a_main_without_proxy_mode_boots_in_plugin_mode_only(self):
+        git(self.main, "rm", "-q", "-r", "eng/e2e/cases", "eng/e2e/fetch-mm-addons.sh")
+        commit_all(self.main)
+        self.boot_result(UNCHANGED_REPORT, SMOKE_OK)
+        self.run_job()
+        self.assertNotIn("| proxy |", self.payload["body"])
+        self.assertIn("| **not run** | `main` has no Proxy Mode", self.job("proxy-metamod"))
+        self.assertEqual(self.payload["labels"], ["no change"])
+
     def test_a_server_on_another_build_is_a_boot_failure_and_nothing_boots(self):
         steam_inf(self.config.server, "100")
         self.run_job()
@@ -367,6 +491,7 @@ GAMEDATA_1_42_0_1 = HERE.parent / "snapshots/11268945/linux.json"
 ISOURCE2SERVER_HEALS = ["PreWorldUpdate", "GameFrame", "ServerHibernationUpdate", "IsPaused",
                         "GameServerSteamAPIActivated", "GameServerSteamAPIDeactivated", "OnHostNameChanged",
                         "PreFatalShutdown", "UpdateWhenNotInGame", "GetEconItemSystem"]
+BOOTS = ("release", "main", "proxy") if per_build.proxy_mode(DRY_RUN_FORK) else ("release", "main")
 WINDOWLESS = ["INetworkMessages::FindNetworkMessagePartial", "INetworkMessages::FindNetworkMessageById",
               "CSchemaSystem::GlobalTypeScope", "CSchemaSystem::FindTypeScopeForModule"]
 
@@ -412,7 +537,7 @@ class DryRunTest(unittest.TestCase):
         # generator moves nothing): the second boot records equal the first's. Needs a stable native suite.
         data, first = self.process_1_42_0_1("11268944", "1.42.0.1", GAMEDATA_1_42_0_1)
         records = {name: git(data, "show", f"ci/build-11268945:reports/11268945/{name}.linux.txt")
-                   for name in ("release", "main")}
+                   for name in BOOTS}
         self.assertEqual(first["labels"], [])  # no boot records to compare with yet
         _, second = self.process_1_42_0_1("11268944", "1.42.0.1", GAMEDATA_1_42_0_1, records)
         self.assertEqual(second["labels"], ["no change"])
@@ -431,8 +556,10 @@ class DryRunTest(unittest.TestCase):
             self.assertEqual(after[key], before[key], key)
             self.assertIn(f"- `{key}`: no fingerprint window for linux", body)
         self.assertEqual(proposed.encode(), GAMEDATA_1_42_0_1.read_bytes())  # nothing else differs from the seed
-        for name in ("release", "main"):
+        for name in BOOTS:
             self.assertRegex(body, rf"\| {name} \| `[^`]+` \| ok \| \d+ passed, ")
+        if per_build.proxy_mode(DRY_RUN_FORK):
+            self.assertRegex(body, r"\| proxy-metamod \| [^|]+ \| \*\*pass\*\* \|")
         self.assertRegex(body, r"\+Bindings for build <build>: all \d+ resolved, 10 healed")
         for method in ISOURCE2SERVER_HEALS:
             self.assertRegex(body, rf"\n\+  Healed ISource2Server::{method}: CSource2Server \(server\) slot \d+ -> ")
