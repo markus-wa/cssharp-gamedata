@@ -219,25 +219,108 @@ seed; carrying it forward again gives the seed byte for byte.
 
 ## What a merge publishes
 
-On a merge to `main`, the `publish` job runs in the protected `gamedata-feed` environment and:
+On a merge to `main`, the `publish` job runs in the protected `gamedata-feed` environment (after a required
+reviewer approves it) and:
 
-1. fetches the last published `index.json` and `index.json.sig`, verifies the signature against the signing key's
-   public key before reading anything from the index, and sets `seq` to its `seq` + 1 (1 for the very first publish,
-   when there is no index). A missing or invalid signature or any other fetch failure stops the publish, because a
-   lower `seq` is rejected by every server as a rollback; a `seq` of 2^63 or more is never produced;
+1. fetches the last published `index.json` and `index.json.sig` from the feed, verifies the signature against the
+   production keys (`TRUSTED_KEYS` in `publisher/publish.py`) before reading anything from the index, and sets `seq` to
+   its `seq` + 1 (1 for the very first publish, when the feed answers 404). A missing or invalid signature, a redirect
+   or any other fetch failure stops the publish, because a lower `seq` is rejected by every server as a rollback; a
+   `seq` of 2^63 or more is never produced;
 2. builds `index.json` from every snapshot here: per `SourceRevision` its `patchVersion` and per OS
    `{file, size, sha256}`, plus `seq` and `issued_at` (the merge commit's time, so a re-run gives the same bytes);
-3. signs it: `index.json.sig` = 8-byte key id (first 8 bytes of sha256 of the public key) + Ed25519 signature over
+3. signs it with the CI key (secret `GAMEDATA_SIGNING_KEY` of the environment): `index.json.sig` = 8-byte key id (first 8 bytes of sha256 of the public key) + Ed25519 signature over
    `"cssharp-gamedata-index-v1\0"` + the index bytes;
-4. deploys `index.json`, `index.json.sig` and each snapshot as `snapshots/<SourceRevision>/<os>.<hash>.json`, `<hash>`
+4. hands the feed to the `deploy` job, which deploys `index.json`, `index.json.sig` and each snapshot to GitHub Pages as `snapshots/<SourceRevision>/<os>.<hash>.json`, `<hash>`
    being the first 16 hex digits of its sha256 (the index's `file`). A published snapshot is immutable: an edited
    source publishes under a new name, so a server or CDN never meets two contents under one name.
 
 Servers boot on it from their next restart.
 
-**Until ticket 09** the job signs with the public test key `publisher/test-key.pem` (the key the fork's core trusts
-for now; key id `de4a068ed7d94def`) and deploys to a dry-run target: the feed is uploaded as the `gamedata-feed`
-workflow artifact, nothing goes live. Ticket 09 adds the signing-key secret, `GAMEDATA_FEED_URL` and the host.
+Pull requests run a dry run instead: built and signed with the public test key `publisher/test-key.pem` (key id
+`de4a068ed7d94def`), nothing deployed.
+
+### Hosting
+
+The feed is at **`http://cssharp-gamedata.saiko.tech`** (`index.json`, `index.json.sig`, `snapshots/...`): GitHub
+Pages of this repo, deployed by the workflow, on a custom domain with "Enforce HTTPS" off. Plain HTTP is deliberate:
+servers verify signatures and hashes, not the transport (ADR-0006), and the core's HTTP client follows no redirect.
+The URL is written once, as `FEED_URL` in `.github/workflows/publish.yml`. The custom domain is a repo setting: a
+workflow-deployed Pages site ignores a `CNAME` file, so the feed has none.
+
+Pages limits that matter: a 1 GB site and a soft 100 GB/month of bandwidth (a snapshot is ~35 KB, fetched once
+per server and build); responses carry `Cache-Control: max-age=600`, so a publish reaches a fetching server within
+10 minutes (the publisher's own fetch bypasses that cache).
+
+The production keys (raw Ed25519 public keys, as `GamedataFeedPublicKeys` takes them):
+
+| Key | Public key | Key id | Held |
+| --- | --- | --- | --- |
+| CI signing key | `851950cec60f9bfd5b2e15479445c93b945bb7e7d8399997ad9997ce85a38441` | `46e04bbbeb56f109` | secret `GAMEDATA_SIGNING_KEY`, environment `gamedata-feed` |
+| Offline backup key | `0f09375d59bf952e7b2954a0cf4243a8f95e017e8e863f4b6a44045ce196539c` | `45bd7b4152d72541` | Markus, age-encrypted on offline media |
+
+### Operator setup (done 2026-12-04, kept as the record)
+
+1. [x] Make the repo public (Pages needs a public repo on the free plan):
+   `gh repo edit markus-wa/cssharp-gamedata --visibility public --accept-visibility-change-consequences`
+2. [x] Enable Pages, deployed by workflow:
+   `gh api -X POST repos/markus-wa/cssharp-gamedata/pages -f build_type=workflow`
+3. [x] Set the custom domain, before the DNS record so nobody else can claim it:
+   `gh api -X PUT repos/markus-wa/cssharp-gamedata/pages -f cname=cssharp-gamedata.saiko.tech`.
+   "Enforce HTTPS" is off by default for a new domain; while the certificate is pending, passing
+   `-F https_enforced=false` fails ("The certificate has not finished being issued"). Check it stays off:
+   `gh api repos/markus-wa/cssharp-gamedata/pages --jq .https_enforced` (`false`; else
+   `gh api -X PUT repos/markus-wa/cssharp-gamedata/pages -F https_enforced=false`).
+4. [x] Cloudflare DNS for `saiko.tech`: `CNAME cssharp-gamedata → markus-wa.github.io`, proxy status DNS only (grey
+   cloud), so Cloudflare neither redirects to HTTPS nor caches.
+5. [x] Required reviewers on the signing environment:
+   `gh api -X PUT repos/markus-wa/cssharp-gamedata/environments/gamedata-feed --input - <<<'{"reviewers":[{"type":"User","id":5138316}],"prevent_self_review":false}'`
+   (`prevent_self_review` stays false: the merger approves their own publish).
+6. [x] The CI key as the environment's secret (generated offline, never committed):
+   `gh secret set GAMEDATA_SIGNING_KEY --env gamedata-feed --repo markus-wa/cssharp-gamedata < ci-key.pem`
+7. [ ] The first merge after this setup publishes `seq` 1 (the site answers 404 until then); approve its `publish`
+   job, then check the live feed (spike checks of ticket 02):
+
+```
+base=http://cssharp-gamedata.saiko.tech
+# served over plain HTTP, no redirect: expect "200 " (empty redirect URL)
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' $base/index.json
+# ETag, and If-None-Match answers 304
+etag=$(curl -sS -o /dev/null -D - $base/index.json | tr -d '\r' | awk 'tolower($1) == "etag:" {print $2}')
+curl -sS -o /dev/null -w '%{http_code}\n' -H "If-None-Match: $etag" $base/index.json   # expect 304
+# JSON, signature and a snapshot byte-identical to what the workflow deployed
+run=$(gh run list --repo markus-wa/cssharp-gamedata --workflow publish.yml --branch main --status success -L 1 --json databaseId --jq '.[0].databaseId')
+dir=$(mktemp -d) && gh run download $run --repo markus-wa/cssharp-gamedata -n github-pages -D $dir && mkdir $dir/site && tar -xf $dir/artifact.tar -C $dir/site
+curl -sS $base/index.json | cmp - $dir/site/index.json && curl -sS $base/index.json.sig | cmp - $dir/site/index.json.sig && echo identical
+file=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["builds"]["11268945"]["linux"]["file"])' <$dir/site/index.json)
+curl -sS $base/$file | cmp - $dir/site/$file && echo snapshot identical
+# signed by a production key: prints the live seq
+curl -sS -o $dir/index.json $base/index.json && curl -sS -o $dir/index.json.sig $base/index.json.sig
+(cd publisher && python3 -c 'import pathlib, sys, publish; d = pathlib.Path(sys.argv[1]); print(publish.verified_seq((d / "index.json").read_bytes(), (d / "index.json.sig").read_bytes(), publish.TRUSTED_KEYS))' $dir)
+```
+
+### Key rotation
+
+The core trusts only the keys compiled into its release (or an operator's `GamedataFeedPublicKeys`), so rotating
+means shipping a release. A server on an older release keeps booting on its cache and bundled file once the feed is
+signed by a key it does not know; it gets new Gamedata again after its update.
+
+Rotate the CI key (routine, or after it leaked):
+
+1. Generate the new key offline: `openssl genpkey -algorithm ed25519 -out ci-new.pem`, and read its public key and
+   key id: `python3 publisher/publish.py pubkey ci-new.pem`.
+2. Ship a fork release whose compiled key list is the new CI key plus the backup key (leaked: without the old key).
+3. Here, by pull request: add the new public key to `TRUSTED_KEYS` in `publisher/publish.py` and the table above.
+   Keep the old key for now: it signed the live index, which the next publish must verify.
+4. Switch the secret: `gh secret set GAMEDATA_SIGNING_KEY --env gamedata-feed --repo markus-wa/cssharp-gamedata < ci-new.pem`,
+   then delete `ci-new.pem`.
+5. The next merge (or a re-run of the last publish) publishes signed by the new key, at the next `seq`.
+6. By pull request: remove the old key from `TRUSTED_KEYS` and the table.
+
+If the CI key leaked and the release of step 2 is not out yet, switch the secret to the backup key (every release
+already trusts it) and publish, so servers stop needing the leaked key; the backup key is then online, so replace it
+too: the release of step 2 lists a new CI key and a new backup key, and the next publish after it signs with the new
+CI key. Rotate the backup key the same way, without step 4.
 
 ## Publisher
 
