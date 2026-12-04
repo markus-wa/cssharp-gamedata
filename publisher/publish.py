@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Builds and signs the Gamedata Feed that CounterStrikeSharp verifies natively (its src/core/gamedata_feed.h, ADR-0006).
 
-  publish.py publish --key KEY.pem [--previous INDEX] [--issued-at TIME] --out DIR [ROOT]
+  publish.py publish --key KEY.pem [--previous INDEX [--trust-key PUBKEY]...] [--issued-at TIME] --out DIR [ROOT]
       Reads ROOT/snapshots/<SourceRevision>/{build.json, linux.json, windows.json} (ROOT defaults to this repo) and
       writes DIR/snapshots/<SourceRevision>/<os>.<hash>.json, DIR/index.json and DIR/index.json.sig. seq is the previous
       index's seq + 1 (INDEX = the last published index.json, with its INDEX.sig next to it, which must verify
-      against one of TRUSTED_KEYS before INDEX is read), or 1 without one. Refuses snapshots that are not Gamedata JSON
-      or exceed the core's caps, a previous index that does not verify, and a seq of 2^63 or more (the core rejects
-      those); it writes nothing then.
+      against one of TRUSTED_KEYS before INDEX is read), or 1 without one. --trust-key (64 hex digits, repeatable)
+      verifies INDEX.sig against the given keys instead of TRUSTED_KEYS: for test feeds signed with test-key.pem
+      (CounterStrikeSharp's e2e restart-notice.sh); the publish job never passes it. Refuses snapshots that are not
+      Gamedata JSON or exceed the core's caps, a previous index that does not verify, and a seq of 2^63 or more (the
+      core rejects those); it writes nothing then.
 
   publish.py pubkey KEY.pem
       Prints the Ed25519 public key (64 hex digits, as GamedataFeedPublicKeys takes it) and its key id.
@@ -174,6 +176,13 @@ def publish(root, key, previous, issued_at, out, trusted):
     (out / "index.json.sig").write_bytes(sign_index(key, index))
 
 
+def public_key_hex(text):
+    key = bytes.fromhex(text)
+    if len(key) != 32:
+        raise ValueError
+    return key
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -182,6 +191,8 @@ def main(argv):
     build = commands.add_parser("publish")
     build.add_argument("--key", required=True)
     build.add_argument("--previous", type=pathlib.Path, help="the last published index.json")
+    build.add_argument("--trust-key", type=public_key_hex, action="append", metavar="PUBKEY",
+                       help="verify --previous against this public key instead of the production keys (test feeds)")
     build.add_argument("--issued-at", default=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     build.add_argument("--out", required=True)
     build.add_argument("root", nargs="?", default=pathlib.Path(__file__).resolve().parent.parent)
@@ -196,7 +207,7 @@ def main(argv):
         if args.previous:
             signature = args.previous.with_name(args.previous.name + ".sig")
             previous = (args.previous.read_bytes(), signature.read_bytes() if signature.is_file() else b"")
-        publish(args.root, key, previous, args.issued_at, args.out, TRUSTED_KEYS)
+        publish(args.root, key, previous, args.issued_at, args.out, args.trust_key or TRUSTED_KEYS)
     except ValueError as error:
         raise SystemExit(f"refused: {error}")
 
