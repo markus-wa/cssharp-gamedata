@@ -135,14 +135,27 @@ branch, oldest first:
    previous build's snapshot, unchanged) with each fork's `eng/e2e/run.sh`, which collects the Resolution Report and
    runs the native xUnit suite (the Native Tests plugin). Each boot record, the Resolution Report with the build label
    replaced by `<build>` plus the failed tests, goes to `reports/<SourceRevision>/{release,main}.linux.txt`.
+   When `main` has Proxy Mode (spec D: `eng/e2e/cases/coexistence.sh`), it also boots:
+   - in Proxy Mode without Metamod (`run.sh --gameinfo proxy`), the same boot record:
+     `reports/<SourceRevision>/proxy.linux.txt`;
+   - the job `proxy-metamod`: `coexistence.sh`'s first-party rows, Plugin Mode and Proxy Mode under Metamod with the
+     fork's fixture Metamod plugin (boot, map change, `MetaFactory`, `meta unload`, shutdown): pass or fail;
+   - the job `third-party`: `coexistence.sh` with CS2Fixes and MultiAddonManager, the releases pinned by sha256 in
+     `main`'s `eng/e2e/mm-addons.txt` (fetched by its `eng/e2e/fetch-mm-addons.sh` into the run directory), in Plugin
+     Mode (the reference) and Proxy Mode under Metamod (boot, map change, `MetaFactory("MultiAddonManager003")`,
+     `meta unload` of CS2Fixes and of the Bootstrap, shutdown). Pass; fail when only the Proxy Mode row fails;
+     **inconclusive** when they fail in Plugin Mode too (they lag game updates) or cannot be fetched. It runs
+     third-party binaries, so only with `CSS_CI_THIRD_PARTY=1` (set in the systemd unit); otherwise "not run".
 5. All of it is committed to `ci/build-<SourceRevision>` (the commit message is the pull request) and the pull
    request is opened with `tools/pull_request.py`: title, a result table (fork version, boot status, test counts per
-   boot), the generator's moved, flagged and warned Slot Bindings, the diff of each boot record against the previous
+   boot), a job table (each job's pass, fail, inconclusive or not run, and why; failed checks below it), the generator's moved, flagged and warned Slot Bindings, the diff of each boot record against the previous
    build's, failed tests and, when a boot failed, the last log lines. Labels:
-   - `no change`: both boots succeeded with records equal to the previous build's, and the generator moved nothing;
+   - `no change`: every boot succeeded with records equal to the previous build's, no job failed (inconclusive and
+     not run do not count), and the generator moved nothing;
    - `gamedata`: the release fails (the boot did not get through, an Engine Feature is disabled, or a native test
      failed), whatever `main` does;
-   - `code regression`: only `main` fails, on the same Gamedata the release passes on: fix the fork, not the snapshot.
+   - `code regression`: only `main` fails (in Plugin Mode, in Proxy Mode or a job), on the same Gamedata the release
+     passes on: fix the fork, not the snapshot.
 
    Without a git remote it stops after the commit; the payload is also in the run directory as `pr.json` (branch,
    title, body, labels).
@@ -165,8 +178,9 @@ Setup, once:
 # the fork at its latest release, with the native submodules the e2e harness builds
 git -C ~/dev/other/CounterStrikeSharp worktree add ~/.cache/cssharp-ci/fork <latest release tag>
 git -C ~/.cache/cssharp-ci/fork submodule update --init --recursive libraries/{DynoHook,Protobufs,asmjit,dyncall,funchook,metamod-source,spdlog}
-# the fork at main (for now the integration branch hardening/spec-c), same submodules, and its generator
-git -C ~/dev/other/CounterStrikeSharp worktree add --detach ~/.cache/cssharp-ci/main hardening/spec-c
+# the fork at main (for now the integration branch hardening/spec-d: the first with Proxy Mode), same submodules, and
+# its generator
+git -C ~/dev/other/CounterStrikeSharp worktree add --detach ~/.cache/cssharp-ci/main hardening/spec-d
 git -C ~/.cache/cssharp-ci/main submodule update --init --recursive libraries/{DynoHook,Protobufs,asmjit,dyncall,funchook,metamod-source,spdlog}
 cmake -S ~/.cache/cssharp-ci/main/tests/native -B ~/.cache/cssharp-ci/main/build-tests
 cmake --build ~/.cache/cssharp-ci/main/build-tests --target gamedata-generator
@@ -195,7 +209,9 @@ generator build as above. The job never moves either checkout; the result table 
 
 Tests: `python3 -m unittest discover -s tools` (boots and generator are faked). The dry runs run the real generator
 and boot a real server (that checkout as both release and `main`): the archived pair 1.41.9.7 -> 1.42.0.1, and
-1.42.0.1 run twice on the seed, whose second run must be labelled `no change`; they are skipped unless
+1.42.0.1 run twice on the seed, whose second run must be labelled `no change` (with a Proxy Mode checkout also the
+proxy boot and the job `proxy-metamod`; never `third-party`: `CSS_CI_THIRD_PARTY` is not read there and the job
+drops `CSS_E2E_MM_ADDONS` from the e2e harness's environment); they are skipped unless
 `CSS_CI_DRY_RUN_FORK=<fork checkout with build-tests/gamedata-generator built>` is set and the archive and the
 1.42.0.1 server (`~/.cache/cs2-14201`) exist. The 1.41.9.7 snapshot
 `tools/fixtures/11228971.linux.json` is the fork generator's `carry-forward --from 1.42.0.1 --to 1.41.9.7` of the

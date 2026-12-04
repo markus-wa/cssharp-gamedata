@@ -14,9 +14,17 @@ Per build the job runs STEPS on a temporary worktree of ROOT's `main` (ROOT = th
   boot_release   boots it headless with the fork release on the older snapshot (eng/e2e/run.sh: Resolution Report +
                  native xUnit suite) and writes the boot record reports/<SourceRevision>/release.linux.txt
   boot_main      the same with the fork's main: reports/<SourceRevision>/main.linux.txt
+  boot_proxy     the same with main in Proxy Mode without Metamod (run.sh --gameinfo proxy):
+                 reports/<SourceRevision>/proxy.linux.txt
+  coexist        Proxy Mode under Metamod with main's eng/e2e/cases/coexistence.sh: the job "proxy-metamod" (first-party
+                 rows: boot, map change, MetaFactory, `meta unload`, shutdown; pass or fail) and the job "third-party"
+                 (CS2Fixes and MultiAddonManager, the releases pinned in main's eng/e2e/mm-addons.txt; pass, fail, or
+                 inconclusive when they fail in Plugin Mode too or cannot be fetched). Proxy Mode steps run only when
+                 main has coexistence.sh; "third-party" only with CSS_CI_THIRD_PARTY=1
   propose        commits all to ci/build-<SourceRevision> and opens the pull request (tools/pull_request.py), labelled
-                 "no change" (both boot records equal the previous build's, no slot moved), "gamedata" (the release
-                 fails) or "code regression" (only main fails); payload also in <run dir>/pr.json
+                 "no change" (every boot record equals the previous build's, no slot moved, no job failed), "gamedata"
+                 (the release fails) or "code regression" (only main fails, in any mode or job); payload also in
+                 <run dir>/pr.json
 
 A failed boot, test or generator run lands in the pull request body; only a job error (no event, no older snapshot)
 stops a build.
@@ -30,6 +38,7 @@ Environment (defaults in brackets):
   CSS_CI_SERVER     server install the job updates and boots [$CSS_CI_HOME/server]
   CSS_CI_HARNESS    PoC harness used to update it [~/dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness]
   CSS_CI_DATA_REPO  data repo to propose to [this repo]
+  CSS_CI_THIRD_PARTY  1: the "third-party" job downloads and runs the pinned third-party Metamod plugins [unset: not run]
   CSS_E2E_*         passed to eng/e2e/run.sh; CSS_E2E_HOME defaults to $CSS_CI_HOME/e2e
 """
 
@@ -56,6 +65,8 @@ HOME = pathlib.Path.home()
 NO_CHANGE = "no change"
 GAMEDATA = "gamedata"
 CODE_REGRESSION = "code regression"
+COEXISTENCE = "eng/e2e/cases/coexistence.sh"
+FETCH_MM_ADDONS = "eng/e2e/fetch-mm-addons.sh"
 ALL_AVAILABLE = re.compile(r"^Engine Features for build <build>: all \d+ available$", re.M)
 
 
@@ -69,6 +80,7 @@ class Config:
     server: pathlib.Path
     harness: pathlib.Path
     data_repo: pathlib.Path
+    third_party: bool = False
 
     @classmethod
     def from_env(cls, env=os.environ):
@@ -82,7 +94,8 @@ class Config:
                    server=pathlib.Path(env.get("CSS_CI_SERVER", home / "server")),
                    harness=pathlib.Path(env.get("CSS_CI_HARNESS",
                                                 HOME / "dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness")),
-                   data_repo=pathlib.Path(env.get("CSS_CI_DATA_REPO", pathlib.Path(__file__).resolve().parent.parent)))
+                   data_repo=pathlib.Path(env.get("CSS_CI_DATA_REPO", pathlib.Path(__file__).resolve().parent.parent)),
+                   third_party=env.get("CSS_CI_THIRD_PARTY") == "1")
 
 
 @dataclasses.dataclass
@@ -104,6 +117,17 @@ class Boot:
     def failed(self):
         """Did not get through the boot, booted with an Engine Feature disabled, or failed a native test."""
         return not self.ok or not ALL_AVAILABLE.search(self.record or "") or bool(self.failed_tests)
+
+
+@dataclasses.dataclass
+class Job:
+    """A coexistence job on main: pass, fail, inconclusive (a third-party plugin's fault, not CounterStrikeSharp's) or
+    not run, why in one line, and the failed checks."""
+    name: str
+    title: str
+    outcome: str
+    why: str = ""
+    failures: str = ""
 
 
 @dataclasses.dataclass
@@ -143,6 +167,7 @@ class Run:
     generated: Generated | None = None
     server_error: str | None = None
     boots: list = dataclasses.field(default_factory=list)
+    jobs: list = dataclasses.field(default_factory=list)
 
     @property
     def rev(self):
@@ -254,6 +279,83 @@ def boot_main(run):
     run.boots.append(boot(run, "main", run.config.main))
 
 
+def proxy_mode(fork):
+    """Whether FORK's e2e harness has Proxy Mode (spec D)."""
+    return (fork / COEXISTENCE).is_file()
+
+
+def boot_proxy(run):
+    if proxy_mode(run.config.main):
+        run.boots.append(boot(run, "proxy", run.config.main, ["--gameinfo", "proxy"]))
+
+
+PROXY_METAMOD = "Plugin Mode and Proxy Mode under Metamod, with the fixture Metamod plugin"
+THIRD_PARTY = "Proxy Mode under Metamod, with CS2Fixes and MultiAddonManager"
+
+
+def coexist(run):
+    main = run.config.main
+    not_run = (run.server_error or (None if proxy_mode(main) else f"`main` has no Proxy Mode (no {COEXISTENCE})"))
+    if not_run:
+        run.jobs += [Job("proxy-metamod", PROXY_METAMOD, "not run", not_run),
+                     Job("third-party", THIRD_PARTY, "not run", not_run)]
+        return
+    rows, failures = coexistence(run, "proxy-metamod")
+    failed = sorted(row for row, result in rows.items() if result != "PASS")
+    run.jobs.append(Job("proxy-metamod", PROXY_METAMOD, "pass", "rows " + ", ".join(rows), failures)
+                    if rows and not failed else
+                    Job("proxy-metamod", PROXY_METAMOD, "fail", rows_failed(run, "proxy-metamod", rows, failed),
+                        failures))
+    run.jobs.append(third_party(run))
+
+
+def third_party(run):
+    """The pinned third-party releases in Plugin Mode (the reference) and Proxy Mode. They lag game updates: when they
+    fail in Plugin Mode too, or cannot be fetched, the Proxy Mode row says nothing about CounterStrikeSharp.
+    shortcut: the reference row does not check MetaFactory("MultiAddonManager003"), so a MultiAddonManager that loads
+    without its interface fails the job; add that check to coexistence.sh's Plugin Mode row if it ever does."""
+    def job(outcome, why, failures=""):
+        return Job("third-party", THIRD_PARTY, outcome, why, failures)
+    if not run.config.third_party:
+        return job("not run", "CSS_CI_THIRD_PARTY is not 1 (it runs third-party binaries)")
+    fetched = subprocess.run([str(run.config.main / FETCH_MM_ADDONS), str(run.out / "mm-addons")],
+                             capture_output=True, text=True)
+    if fetched.returncode != 0:
+        return job("inconclusive", "could not fetch the pinned releases: " +
+                   (fetched.stderr.strip().splitlines() or [f"exit {fetched.returncode}"])[-1])
+    rows, failures = coexistence(run, "third-party", {"CSS_E2E_MM_ADDONS": fetched.stdout.strip()})
+    reference, proxy = rows.get("third-party plugin"), rows.get("third-party proxy")
+    if not rows:
+        return job("fail", rows_failed(run, "third-party", rows, []), failures)
+    if reference != "PASS":
+        return job("inconclusive", "they fail in Plugin Mode too (row third-party plugin): not CounterStrikeSharp's "
+                   "Proxy Mode", failures)
+    if proxy != "PASS":
+        return job("fail", "row third-party proxy fails where Plugin Mode passes: a Proxy Mode regression", failures)
+    return job("pass", "rows third-party plugin, third-party proxy", failures)
+
+
+def rows_failed(run, name, rows, failed):
+    if not rows:
+        return f"{COEXISTENCE} reported no rows (log: {run.out / (name + '.log')})"
+    return "failed rows: " + ", ".join(failed)
+
+
+RESULTS_DIR = re.compile(r"^coexistence results \((.+)\)$", re.M)
+RESULT_ROW = re.compile(r"^(\S.*?) +(PASS|FAIL) +/", re.M)
+
+
+def coexistence(run, name, env=None):
+    """Runs main's coexistence.sh on the feed's current Gamedata; returns ({row: PASS or FAIL}, its failures.txt)."""
+    log_path = run.out / f"{name}.log"
+    with open(log_path, "w") as log:
+        subprocess.run([str(run.config.main / COEXISTENCE), "--gamedata", str(feed_gamedata(run))],
+                       stdout=log, stderr=subprocess.STDOUT, env=dict(e2e_env(run), **(env or {})))
+    found = RESULTS_DIR.search(read_text(log_path))
+    results = pathlib.Path(found.group(1)) if found else run.out / "no-results"
+    return dict(RESULT_ROW.findall(read_text(results / "results.txt"))), read_text(results / "failures.txt")
+
+
 def propose(run):
     branch = branch_for(run.rev)
     found = labels(run)
@@ -262,25 +364,37 @@ def propose(run):
     pull_request.propose(run.work, branch, payload["title"], payload["body"], payload["labels"])
 
 
-STEPS = [carry_forward, generate, ensure_server, boot_release, boot_main, propose]
+STEPS = [carry_forward, generate, ensure_server, boot_release, boot_main, boot_proxy, coexist, propose]
 
 
 # ---------------------------------------------------------------------------------------------------------- booting
 
 
-def boot(run, name, fork):
-    """Boots the build with FORK's e2e harness on the feed's current Gamedata for it (the previous build's linux
-    snapshot, carried forward until this one is merged); writes the boot record."""
+def feed_gamedata(run):
+    """The feed's current Gamedata for the build: the previous build's linux snapshot, carried forward until this
+    one is merged."""
+    return run.work / "snapshots" / run.previous / "linux.json"
+
+
+def e2e_env(run):
+    """eng/e2e's environment: ours without CSS_E2E_MM_ADDONS, which makes coexistence.sh run third-party plugins; only
+    the opted-in "third-party" job sets it."""
+    env = {key: value for key, value in os.environ.items() if key != "CSS_E2E_MM_ADDONS"}
+    env["CSS_E2E_SERVER_SRC"] = str(run.config.server)
+    env.setdefault("CSS_E2E_HOME", str(run.config.home / "e2e"))
+    return env
+
+
+def boot(run, name, fork, args=()):
+    """Boots the build with FORK's e2e harness (run.sh ARGS) on the feed's current Gamedata; writes the boot
+    record."""
     version = describe(fork)
     if run.server_error:
         return Boot(name, version, run.server_error, None, "not run", [])
     out = run.out / name
-    env = dict(os.environ, CSS_E2E_SERVER_SRC=str(run.config.server))
-    env.setdefault("CSS_E2E_HOME", str(run.config.home / "e2e"))
-    gamedata = run.work / "snapshots" / run.previous / "linux.json"
     with open(run.out / f"{name}.log", "w") as log:
-        rc = subprocess.run([str(fork / "eng/e2e/run.sh"), "--gamedata", str(gamedata), "--out", str(out)],
-                            stdout=log, stderr=subprocess.STDOUT, env=env).returncode
+        rc = subprocess.run([str(fork / "eng/e2e/run.sh"), "--gamedata", str(feed_gamedata(run)), "--out", str(out),
+                             *args], stdout=log, stderr=subprocess.STDOUT, env=e2e_env(run)).returncode
     summary = read_text(out / "summary.txt")
     status = re.search(r"^status: (.*)$", summary, re.M)
     status = status.group(1) if status else f"eng/e2e/run.sh exited {rc} before booting"
@@ -335,13 +449,16 @@ def previous_record(run, boot):
 
 
 def no_change(run):
+    """An inconclusive or not run job does not count: "third-party" stays inconclusive until its plugins catch up."""
     return (run.generated.error is None and not run.generated.moved and
-            all(b.ok and b.record is not None and b.record == previous_record(run, b) for b in run.boots))
+            all(b.ok and b.record is not None and b.record == previous_record(run, b) for b in run.boots) and
+            not any(j.outcome == "fail" for j in run.jobs))
 
 
 def labels(run):
     """"no change"; else who is to blame for a failure: the Gamedata when the release fails, the fork's code when only
-    main does (both boot on the same Gamedata). None when nothing booted (the server install, not either)."""
+    main does, in any mode or job (all boot on the same Gamedata). None when nothing booted (the server install, not
+    either)."""
     if no_change(run):
         return [NO_CHANGE]
     if run.server_error:
@@ -351,14 +468,16 @@ def labels(run):
     boots = {b.name: b for b in run.boots}
     if boots["release"].failed:
         return [GAMEDATA]
-    return [CODE_REGRESSION] if boots["main"].failed else []
+    main_failed = (any(b.failed for b in run.boots if b.name != "release") or
+                   any(j.outcome == "fail" for j in run.jobs))
+    return [CODE_REGRESSION] if main_failed else []
 
 
 VERDICTS = {
     NO_CHANGE: "**No change** against the previous build.",
     GAMEDATA: "**Gamedata**: the release fails on this build; review the sections below before merging.",
-    CODE_REGRESSION: "**Code regression**: `main` fails where the release passes on the same Gamedata; the fix "
-                     "belongs in the fork, not in this snapshot.",
+    CODE_REGRESSION: "**Code regression**: `main` (Plugin Mode, Proxy Mode or a job) fails where the release passes "
+                     "on the same Gamedata; the fix belongs in the fork, not in this snapshot.",
 }
 
 
@@ -381,6 +500,19 @@ def generator_section(run, previous):
     return lines
 
 
+def jobs_section(run):
+    """The coexistence jobs on main, each with its own result; "inconclusive" never fails the build."""
+    if not run.jobs:
+        return []
+    lines = ["", "| Job | Runs | Result | Why |", "|---|---|---|---|"]
+    lines += [f"| {j.name} | {j.title} | **{j.outcome}** | {j.why} |" for j in run.jobs]
+    for j in run.jobs:
+        if j.outcome != "pass" and j.failures.strip():
+            lines += ["", f"<details><summary>Failed checks ({j.name})</summary>", "", "```",
+                      *j.failures.strip().splitlines()[-40:], "```", "", "</details>"]
+    return lines
+
+
 def pr_body(run, found):
     previous = run.previous_label()
     regenerated = ("carried forward unchanged (the generator failed, see below)" if run.generated.error else
@@ -398,6 +530,7 @@ def pr_body(run, found):
         "|---|---|---|---|",
     ]
     lines += [f"| {b.name} | `{b.version}` | {b.status} | {b.tests} |" for b in run.boots]
+    lines += jobs_section(run)
     lines += generator_section(run, previous)
     for b in run.boots:
         before = previous_record(run, b)
