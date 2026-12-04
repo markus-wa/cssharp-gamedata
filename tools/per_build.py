@@ -10,7 +10,9 @@ Per build the job runs STEPS on a temporary worktree of ROOT's `main` (ROOT = th
   carry_forward  snapshots/<SourceRevision>/ = the newest older snapshot, unchanged (what the feed serves this build)
   generate       its linux.json = spec B's generator carrying the older one's Slot Bindings forward to this build
                  (flagged entries stay as they were and are listed in the body)
-  ensure_server  the CI server install is on the build (updates it with the PoC harness when it is not)
+  ensure_server  the CI server install is on the build (updates it with the PoC harness when it is not); when it is not
+                 after that, nothing boots and the status is "steam auth denied" / "steam login failed" (Steam refused
+                 the harness's login: see <run dir>/server-install.log) or "boot failure"
   boot_release   boots it headless with the fork release on the older snapshot (eng/e2e/run.sh: Resolution Report +
                  native xUnit suite) and writes the boot record reports/<SourceRevision>/release.linux.txt
   boot_main      the same with the fork's main: reports/<SourceRevision>/main.linux.txt
@@ -68,6 +70,8 @@ CODE_REGRESSION = "code regression"
 COEXISTENCE = "eng/e2e/cases/coexistence.sh"
 FETCH_MM_ADDONS = "eng/e2e/fetch-mm-addons.sh"
 ALL_AVAILABLE = re.compile(r"^Engine Features for build <build>: all \d+ available$", re.M)
+# The harness's error when Steam refuses the update (its stderr also has steamcmd's content_log tail, redacted).
+STEAM_REFUSED = re.compile(r"error: (steam (?:auth denied|login failed)): (.*)$", re.M)
 
 
 @dataclasses.dataclass
@@ -261,14 +265,19 @@ def source_revision(server):
 def ensure_server(run):
     """Updates the CI server with the PoC harness unless it is on the build already (Steam serves only the newest)."""
     server = run.config.server
+    log = ""
     if source_revision(server) != run.rev:
         result = subprocess.run([str(run.config.harness), "install", "--install-dir", str(server)],
                                 capture_output=True, text=True) if run.config.harness.is_file() else None
-        (run.out / "server-install.log").write_text(result.stdout + result.stderr if result else "")
+        log = result.stdout + result.stderr if result else ""
+        (run.out / "server-install.log").write_text(log)
     have = source_revision(server)
     if have != run.rev:
-        run.server_error = (f"boot failure: server install {server} is on SourceRevision {have or 'unknown'}, not "
-                            f"{run.rev} (update with {run.config.harness} install --install-dir {server})")
+        stale = f"server install {server} is on SourceRevision {have or 'unknown'}, not {run.rev}"
+        refused = STEAM_REFUSED.search(log)
+        run.server_error = (f"{refused.group(1)}: {stale} ({refused.group(2)}; steamcmd's content_log tail in "
+                            f"{run.out / 'server-install.log'})" if refused else
+                            f"boot failure: {stale} (update with {run.config.harness} install --install-dir {server})")
 
 
 def boot_release(run):
