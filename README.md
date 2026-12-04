@@ -130,7 +130,9 @@ branch, oldest first:
    listed in the pull request as flagged for a human; on any other failure the byte copy stays and the failure is
    listed. `windows.json` stays a byte copy (no Windows binaries archived).
 3. The CI server install (`~/.cache/cssharp-ci/server`) is updated to the build with the PoC harness
-   (`cs2-harness install`; Steam serves only the newest build) unless it is on it already.
+   (`cs2-harness install`; Steam serves only the newest build) unless it is on it already. If it is still not on the
+   build, nothing boots and the result is "steam auth denied" / "steam login failed" (Steam refused the harness's
+   keyring login; steamcmd's content_log tail is in the run dir's `server-install.log`) or "boot failure".
 4. The fork release checkout, then the fork `main` checkout, boot it headless on the feed's current Gamedata (the
    previous build's snapshot, unchanged) with each fork's `eng/e2e/run.sh`, which collects the Resolution Report and
    runs the native xUnit suite (the Native Tests plugin). Each boot record, the Resolution Report with the build label
@@ -184,7 +186,9 @@ git -C ~/dev/other/CounterStrikeSharp worktree add --detach ~/.cache/cssharp-ci/
 git -C ~/.cache/cssharp-ci/main submodule update --init --recursive libraries/{DynoHook,Protobufs,asmjit,dyncall,funchook,metamod-source,spdlog}
 cmake -S ~/.cache/cssharp-ci/main/tests/native -B ~/.cache/cssharp-ci/main/build-tests
 cmake --build ~/.cache/cssharp-ci/main/build-tests --target gamedata-generator
-# a server install the job may update (reflink seed from the e2e server, then steamcmd)
+# a server install the job may update (reflink seed from the e2e server, then steamcmd logged in with a Steam
+# account that holds CS2, Steam Guard off, from gnome-keyring: secret-tool store --label=... service
+# cssharp-ci-steam-user, and service cssharp-ci-steam-pass; anonymous Steam is denied CS2's content depot)
 ~/dev/cs2-0downtime-mod-stack-poc/harness/cs2-harness install --install-dir ~/.cache/cssharp-ci/server --seed ~/.cache/cs2-14201
 systemctl --user link ~/dev/markus-wa/cssharp-gamedata/tools/systemd/cssharp-ci-per-build.{service,timer}
 ```

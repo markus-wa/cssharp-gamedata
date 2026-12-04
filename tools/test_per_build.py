@@ -448,6 +448,24 @@ cat {self.dir}/canned/fetch.out; cat {self.dir}/canned/fetch.err >&2; exit $(cat
         self.assertTrue((self.dir / "booted").exists())
         self.assertIn("| release | `v9.9.9` | ok |", self.payload["body"])
 
+    def test_steam_refusing_the_update_is_steam_auth_denied_not_a_boot_failure(self):
+        steam_inf(self.config.server, "100")
+        self.config.harness = self.dir / "cs2-harness"
+        executable(self.config.harness, """#!/usr/bin/env bash
+echo "[cs2-harness] content_log.txt (this run, last 20 lines):" >&2
+echo "[12:59] Depot: 2347770 ... Failed to get manifest request code, 'Access Denied'" >&2
+echo "[cs2-harness] error: steam auth denied: [12:59] Depot: 2347770 ... 'Access Denied'" >&2
+exit 1
+""")
+        out = self.run_job()
+        self.assertIn(f"| release | `v9.9.9` | steam auth denied: server install {self.config.server} is on "
+                      f"SourceRevision 100, not 200 ([12:59] Depot: 2347770 ... 'Access Denied'; steamcmd's "
+                      f"content_log tail in {out / 'server-install.log'}) | not run |", self.payload["body"])
+        self.assertNotIn("boot failure", self.payload["body"])
+        self.assertIn("Failed to get manifest request code", (out / "server-install.log").read_text())
+        self.assertFalse((self.dir / "booted").exists())
+        self.assertEqual(self.payload["labels"], [])
+
     def test_a_proposed_or_published_build_is_skipped(self):
         self.assertIsNotNone(self.run_job())
         self.assertIsNone(self.run_job())
