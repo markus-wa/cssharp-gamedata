@@ -1,8 +1,8 @@
 # Pull request: lint, test, and a dry run that builds and signs the feed with the test key (nothing deployed).
 # Merge to main: the publish job runs in the protected `gamedata-feed` environment, increments seq from the last
-# published index (its signature verified first), signs, and deploys index, signature and snapshots.
-# shortcut: until ticket 09 the publish job signs with the test key and deploys to a dry-run target (a workflow
-# artifact); 09 swaps in the environment's signing-key secret, GAMEDATA_FEED_URL and the host deploy.
+# published index (its signature verified against the production keys first) and signs with the CI key; the deploy job
+# puts index, signature and snapshots on GitHub Pages, served at FEED_URL (custom domain and "Enforce HTTPS" off are
+# repo settings, see README).
 name: Gamedata Feed
 
 on:
@@ -12,6 +12,12 @@ on:
 
 permissions:
   contents: read
+
+# Publish and deploy of one merge finish before the next merge fetches the published index: two merges must not
+# publish the same seq. Pull requests are not serialised.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'gamedata-feed-publish' || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -37,12 +43,9 @@ jobs:
     if: github.event_name == 'push'
     needs: check
     runs-on: ubuntu-24.04
-    environment: gamedata-feed # protected: required reviewers, holds the signing key (ticket 09)
-    concurrency:
-      group: gamedata-feed-publish # two merges must not publish the same seq
-      cancel-in-progress: false
+    environment: gamedata-feed # protected: required reviewers, holds the signing key
     env:
-      FEED_URL: ${{ vars.GAMEDATA_FEED_URL }}
+      FEED_URL: http://cssharp-gamedata.saiko.tech
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,29 +53,44 @@ jobs:
       - name: Install the publisher's dependencies
         run: python3 -m venv .venv && .venv/bin/pip install -r publisher/requirements.txt
       - name: Fetch the last published index and its signature
-        # Index 200 and signature 200: next seq follows it (the publisher verifies the signature against the signing
-        # key before reading seq, and refuses otherwise). Index 404: first publish (seq 1). Anything else, a missing
-        # signature included, fails rather than reset seq, which every server would reject as a rollback.
+        # Index 200 and signature 200: next seq follows it (the publisher verifies the signature against the trusted
+        # production keys before reading seq, and refuses otherwise). Index 404: first publish (seq 1). Anything else,
+        # a redirect or a missing signature included, fails rather than reset seq, which every server would reject as
+        # a rollback. The query string bypasses the Pages CDN's cached copy (max-age 600) of the previous publish.
+        # shortcut: a Pages site that lost its custom domain also answers 404, and would publish seq 1 again (servers
+        # keep their cache until seq passes their stored one); require an explicit first-publish input if that bites.
         run: |
-          if [ -z "$FEED_URL" ]; then echo "GAMEDATA_FEED_URL unset: dry run, seq 1"; exit 0; fi
           mkdir -p previous
-          code=$(curl -sS --max-time 30 -o previous/index.json -w '%{http_code}' "$FEED_URL/index.json")
+          code=$(curl -sS --max-time 30 -o previous/index.json -w '%{http_code}' "$FEED_URL/index.json?run=$GITHUB_RUN_ID")
           case $code in
             200) ;;
             404) rm -rf previous; echo "No published index: first publish, seq 1"; exit 0 ;;
             *) echo "::error::$FEED_URL/index.json answered HTTP $code"; exit 1 ;;
           esac
-          code=$(curl -sS --max-time 30 -o previous/index.json.sig -w '%{http_code}' "$FEED_URL/index.json.sig")
+          code=$(curl -sS --max-time 30 -o previous/index.json.sig -w '%{http_code}' "$FEED_URL/index.json.sig?run=$GITHUB_RUN_ID")
           if [ "$code" != 200 ]; then echo "::error::$FEED_URL/index.json.sig answered HTTP $code"; exit 1; fi
           echo "PREVIOUS=--previous=previous/index.json" >>"$GITHUB_ENV"
       - name: Build and sign
+        env:
+          GAMEDATA_SIGNING_KEY: ${{ secrets.GAMEDATA_SIGNING_KEY }}
         run: |
           issued_at=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
-          .venv/bin/python publisher/publish.py publish --key publisher/test-key.pem ${PREVIOUS:-} \
-            --issued-at "$issued_at" --out feed
-      - name: Deploy (dry-run target)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          printf '%s\n' "$GAMEDATA_SIGNING_KEY" | .venv/bin/python publisher/publish.py publish --key /dev/stdin \
+            ${PREVIOUS:-} --issued-at "$issued_at" --out feed
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          name: gamedata-feed
           path: feed
-          if-no-files-found: error
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write # to deploy to Pages
+      id-token: write # to prove the deployment comes from this workflow on main
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -5,7 +5,7 @@
       Reads ROOT/snapshots/<SourceRevision>/{build.json, linux.json, windows.json} (ROOT defaults to this repo) and
       writes DIR/snapshots/<SourceRevision>/<os>.<hash>.json, DIR/index.json and DIR/index.json.sig. seq is the previous
       index's seq + 1 (INDEX = the last published index.json, with its INDEX.sig next to it, which must verify
-      against KEY's public key before INDEX is read), or 1 without one. Refuses snapshots that are not Gamedata JSON
+      against one of TRUSTED_KEYS before INDEX is read), or 1 without one. Refuses snapshots that are not Gamedata JSON
       or exceed the core's caps, a previous index that does not verify, and a seq of 2^63 or more (the core rejects
       those); it writes nothing then.
 
@@ -17,8 +17,8 @@ source snapshot publishes as a new file and a cached old copy can never be serve
 deterministic for the same input. The signature file is the key id (first 8 bytes of sha256 of the
 public key) followed by the Ed25519 signature over b"cssharp-gamedata-index-v1\\0" + the index bytes.
 
-Keys are PEM Ed25519 private keys (openssl genpkey -algorithm ed25519). test-key.pem next to this script is the test
-key the core trusts until production keys ship; it is public, never use it for a real feed.
+Keys are PEM Ed25519 private keys (openssl genpkey -algorithm ed25519). test-key.pem next to this script is the public
+test key of pull request dry runs and the cross-implementation fixtures; never use it for a real feed.
 """
 
 import argparse
@@ -29,7 +29,7 @@ import pathlib
 import sys
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
 
 from snapshots import OPERATING_SYSTEMS, builds
@@ -41,6 +41,13 @@ SNAPSHOT_CAP = 1024 * 1024
 INDEX_CAP = 64 * 1024
 # The core rejects an index whose seq is 2^63 or more: never publish one.
 SEQ_LIMIT = 2 ** 63
+# The keys that may have signed the live index (raw Ed25519 public keys): the production CI key (key id
+# 46e04bbbeb56f109) and the offline backup key (45bd7b4152d72541). Key rotation (README) adds a key here before the
+# signing-key secret switches to it.
+TRUSTED_KEYS = (
+    bytes.fromhex("851950cec60f9bfd5b2e15479445c93b945bb7e7d8399997ad9997ce85a38441"),
+    bytes.fromhex("0f09375d59bf952e7b2954a0cf4243a8f95e017e8e863f4b6a44045ce196539c"),
+)
 
 
 def load_key(path):
@@ -92,15 +99,15 @@ def check_gamedata(name, snapshot):
             raise ValueError(f"{name}: entry {key!r} is not an object")
 
 
-def verified_seq(index, signature, key):
-    """The seq of a published index whose signature file verifies against key's public key (key id, domain prefix,
-    Ed25519), checked before a byte of index is parsed. Raises ValueError otherwise: the seq of an index nobody can
-    vouch for must not decide the next seq."""
-    public_key = public_key_bytes(key)
-    if len(signature) != 72 or signature[:8] != key_id(public_key):
-        raise ValueError("previous index signature is not a signature file by this signing key")
+def verified_seq(index, signature, trusted):
+    """The seq of a published index whose signature file verifies against one of the trusted public keys (key id,
+    domain prefix, Ed25519), checked before a byte of index is parsed. Raises ValueError otherwise: the seq of an index
+    nobody can vouch for must not decide the next seq."""
+    signer = next((key for key in trusted if key_id(key) == signature[:8]), None)
+    if len(signature) != 72 or signer is None:
+        raise ValueError("previous index signature is not a signature file by a trusted key")
     try:
-        key.public_key().verify(signature[8:], INDEX_SIGNATURE_PREFIX + index)
+        Ed25519PublicKey.from_public_bytes(signer).verify(signature[8:], INDEX_SIGNATURE_PREFIX + index)
     except InvalidSignature:
         raise ValueError("previous index signature invalid") from None
     try:
@@ -136,10 +143,10 @@ def read_build(build):
     return patch_version, snapshots
 
 
-def publish(root, key, previous, issued_at, out):
+def publish(root, key, previous, issued_at, out, trusted):
     """Writes the feed for root's snapshots into out. previous is the last published (index bytes, signature file
-    bytes), or None."""
-    seq = 1 if previous is None else verified_seq(*previous, key) + 1
+    bytes), or None; it must verify against one of the trusted public keys."""
+    seq = 1 if previous is None else verified_seq(*previous, trusted) + 1
     if seq >= SEQ_LIMIT:
         raise ValueError(f"seq would reach 2^63 ({seq}), which the core rejects")
     listed, files = {}, {}
@@ -184,15 +191,12 @@ def main(argv):
     if args.command == "pubkey":
         print(public_key_bytes(key).hex(), key_id(public_key_bytes(key)).hex())
         return
-    # shortcut: the previous index must verify against the signing key's own public key, so the first publish after a
-    # key rotation is refused; re-sign the last index with the new key (or publish without --previous at a seq above
-    # it) when rotating, automate that if rotations become routine.
     try:
         previous = None
         if args.previous:
             signature = args.previous.with_name(args.previous.name + ".sig")
             previous = (args.previous.read_bytes(), signature.read_bytes() if signature.is_file() else b"")
-        publish(args.root, key, previous, args.issued_at, args.out)
+        publish(args.root, key, previous, args.issued_at, args.out, TRUSTED_KEYS)
     except ValueError as error:
         raise SystemExit(f"refused: {error}")
 

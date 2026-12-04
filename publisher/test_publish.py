@@ -6,6 +6,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -16,8 +17,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 TEST_KEY = HERE / "test-key.pem"
 FIXTURES = HERE / "fixtures"
-# The test key the core trusts until production keys ship (CounterStrikeSharp src/core/gamedata_feed.cpp).
+# The public test key of dry runs and fixtures (CounterStrikeSharp's native tests trust it).
 BUILTIN_TEST_PUBLIC_KEY = "7a8dad7c818602e6381074af43f1bf44903323425627485d51125e2db4f28b5b"
+# The production keys, as the fork's core compiles them in: the CI signing key and the offline backup key.
+PRODUCTION_PUBLIC_KEYS = ["851950cec60f9bfd5b2e15479445c93b945bb7e7d8399997ad9997ce85a38441",
+                          "0f09375d59bf952e7b2954a0cf4243a8f95e017e8e863f4b6a44045ce196539c"]
 ISSUED_AT = "2026-11-27T00:00:00Z"
 SNAPSHOT = b'{ "Foo": { "offsets": { "linux": 1, "windows": 2 } } }\n'
 
@@ -37,9 +41,9 @@ class PublishTest(unittest.TestCase):
             (build / f"{os_name}.json").write_bytes(snapshot)
         return build
 
-    def publish(self, out="feed", previous=None):
+    def publish(self, out="feed", previous=None, trusted=None):
         out = self.dir / out
-        publish.publish(self.root, self.key, previous, ISSUED_AT, out)
+        publish.publish(self.root, self.key, previous, ISSUED_AT, out, trusted or [publish.public_key_bytes(self.key)])
         return out
 
     def index(self, out):
@@ -87,21 +91,35 @@ class PublishTest(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "previous index signature"):
                 self.publish(previous=previous)
 
+    def test_a_previous_index_by_any_trusted_key_verifies_so_a_rotated_signing_key_continues_its_seq(self):
+        old = Ed25519PrivateKey.from_private_bytes(bytes(32))
+        trusted = [publish.public_key_bytes(old), publish.public_key_bytes(self.key)]
+        out = self.publish(previous=self.signed(b'{"seq": 41}', old), trusted=trusted)
+        self.assertEqual(self.index(out)["seq"], 42)
+
+    def test_only_the_production_keys_are_trusted_for_the_live_index(self):
+        self.assertEqual([key.hex() for key in publish.TRUSTED_KEYS], PRODUCTION_PUBLIC_KEYS)
+        with self.assertRaisesRegex(ValueError, "previous index signature is not a signature file by a trusted key"):
+            self.publish(previous=self.signed(b'{"seq": 41}'), trusted=publish.TRUSTED_KEYS)
+
     def test_seq_never_reaches_2_to_the_63(self):
         self.assertEqual(self.index(self.publish(previous=self.signed(b'{"seq": 9223372036854775806}')))["seq"], 2 ** 63 - 1)
         with self.assertRaisesRegex(ValueError, r"seq would reach 2\^63"):
             self.publish("past", previous=self.signed(b'{"seq": 9223372036854775807}'))
 
-    def test_the_command_line_reads_the_previous_signature_next_to_the_previous_index(self):
+    def test_the_command_line_verifies_the_previous_signature_next_to_the_previous_index_against_the_trusted_keys(self):
         first = self.publish("first")
         out = self.dir / "cli"
         args = ["publish", "--key", str(TEST_KEY), "--issued-at", ISSUED_AT, "--previous", str(first / "index.json"),
                 "--out", str(out), str(self.root)]
-        publish.main(args)
-        self.assertEqual(self.index(out)["seq"], 2)
-        (first / "index.json.sig").unlink()
-        with self.assertRaisesRegex(SystemExit, "refused: previous index signature"):
+        with self.assertRaisesRegex(SystemExit, "refused: previous index signature is not .* by a trusted key"):
+            publish.main(args)  # signed by the test key, which is not a production key
+        with mock.patch.object(publish, "TRUSTED_KEYS", [publish.public_key_bytes(self.key)]):
             publish.main(args)
+            self.assertEqual(self.index(out)["seq"], 2)
+            (first / "index.json.sig").unlink()
+            with self.assertRaisesRegex(SystemExit, "refused: previous index signature"):
+                publish.main(args)
 
     def test_index_lists_each_build_with_its_patch_version_and_each_snapshot_with_its_size_and_sha256(self):
         windows = b'{ "Foo": { "offsets": { "windows": 2 } } }'
@@ -197,7 +215,7 @@ class PublishTest(unittest.TestCase):
         # CounterStrikeSharp's native tests verify a copy of publisher/fixtures/feed (tests/native/fixtures/gamedata-feed),
         # the publisher's output for publisher/fixtures/source.
         out = self.dir / "fixtures"
-        publish.publish(FIXTURES / "source", self.key, None, ISSUED_AT, out)
+        publish.publish(FIXTURES / "source", self.key, None, ISSUED_AT, out, ())
 
         def files(root):
             return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
@@ -206,7 +224,7 @@ class PublishTest(unittest.TestCase):
 
     def test_the_snapshots_in_this_repo_publish(self):
         out = self.dir / "repo-feed"
-        publish.publish(REPO, self.key, None, ISSUED_AT, out)
+        publish.publish(REPO, self.key, None, ISSUED_AT, out, ())
         self.assertIn("11268945", self.index(out)["builds"])
 
 
