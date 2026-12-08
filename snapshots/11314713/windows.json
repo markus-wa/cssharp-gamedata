@@ -1,0 +1,1536 @@
+{
+  "UTIL_ClientPrintAll": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 48 89 6C 24 ? 48 89 74 24 ? 57 48 83 EC ? 8B E9 49 8B D9",
+      "linux": "55 48 89 E5 41 57 4D 89 CF 41 56 4D 89 C6 41 55 49 89 CD 41 54 49 89 D4 53 48 8D 5D"
+    }
+  },
+  "ClientPrint": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 85 C9 0F 84 ? ? ? ? 48 89 5C 24 ? 55",
+      "linux": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 4D 89 CF 41 56 4D 89 C6 41 55 49 89 F5"
+    }
+  },
+  "CCSPlayerController_SwitchTeam": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 53 57 48 81 EC ? ? ? ? 48 8B D9 8B FA",
+      "linux": "55 48 89 E5 41 54 49 89 FC 89 F7"
+    }
+  },
+  "CCSPlayerController_ChangeTeam": {
+    "offsets": {
+      "windows": 105,
+      "linux": 104
+    },
+    "vtable": {
+      "class": "CCSPlayerController",
+      "library": "server",
+      "linux": {
+        "window": [
+          "082fe507b4e9d81d",
+          "c8284f13ab615a48",
+          "9702f2031eeb67dc"
+        ],
+        "uniqueNearby": true,
+        "size": 279
+      }
+    }
+  },
+  "CCSPlayerController_Respawn": {
+    "offsets": {
+      "windows": 274,
+      "linux": 276
+    },
+    "vtable": {
+      "class": "CCSPlayerController",
+      "library": "server",
+      "linux": {
+        "window": [
+          "75304de80162c6aa",
+          "d4497dcc886c3f8f",
+          "5c7389eb26b829e5"
+        ],
+        "uniqueNearby": true,
+        "size": 279
+      }
+    }
+  },
+  "CBasePlayerController_SetPawn": {
+    "signatures": {
+      "library": "server",
+      "windows": "44 88 4C 24 ? 53 57 41 54",
+      "linux": "55 48 8D 87 ? ? ? ? 48 89 E5 41 57 41 56 41 89 CE 41 55 45 89 CD"
+    }
+  },
+  "CCSPlayerPawnBase_PostThink": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 55 53 56 57 41 54 48 8B EC 48 83 EC ? 4C 89 AC 24 ? ? ? ? 48 8B F1 E8 ? ? ? ?",
+      "linux": "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 89 FB 48 83 EC ? E8 ? ? ? ? 80 BB ? ? ? ? ? 74 ? C6 83"
+    }
+  },
+  "CGameEventManager_Init": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 53 48 83 EC ? 48 8B 01 48 8B D9 FF 50 ? 48 8B 03",
+      "linux": "55 48 89 E5 53 48 89 FB 48 83 EC ? 48 8B 07 FF 50 ? 48 8B 03"
+    }
+  },
+  "GiveNamedItem": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 48 89 74 24 ? 48 89 7C 24 ? 44 89 44 24",
+      "linux": "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 81 EC ? ? ? ? 48 89 BD ? ? ? ? 89 95 ? ? ? ? 48 89 8D ? ? ? ? 44 89 85"
+    }
+  },
+  "UTIL_Remove": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 85 C9 74 ? 48 8B D1 48 8B 0D",
+      "linux": "48 89 FE 48 85 FF 74 ? 48 8D 05 ? ? ? ? 48"
+    }
+  },
+  "CBaseModelEntity_SetModel": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 53 48 83 EC ? 48 8B D9 4C 8B C2 48 8B 0D ? ? ? ? 48 8D 54 24 ? 48 8B 01 FF 50 ? 48 8B 54 24 ? 48 8B CB E8 ? ? ? ? 48 83 C4 ? 5B C3 CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC 48 89 5C 24",
+      "linux": "55 48 89 E5 53 48 89 FB 48 83 EC ? 48 8D 05 ? ? ? ? 48 8B 38 48 8B 07 FF 50 ? 48 89 DF 48 8B 5D ? C9 48 89 C6 E9 ? ? ? ? CC CC CC CC 55"
+    }
+  },
+  "CCSPlayer_WeaponServices_CanUse": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 48 89 6C 24 ? 56 57 41 54 41 56 41 57 48 83 EC ? 48 8B 01 48 8B FA",
+      "linux": "55 48 8D 15 ? ? ? ? 48 89 E5 41 55 41 54 49 89 F4 53 48 89 FB 48 83 EC ? 48 8B 07 48 8B 80 ? ? ? ? 48 39 D0 0F 85 ? ? ? ? 80 BF"
+    }
+  },
+  "CCSPlayer_ItemServices_CanAcquire": {
+    "signatures": {
+      "library": "server",
+      "windows": "44 89 44 24 ? 48 89 54 24 ? 48 89 4C 24 ? 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC",
+      "linux": "55 48 89 E5 41 57 41 56 49 89 F6 41 55 41 54 49 89 CC 53 48 89 FB 48 83 EC 78"
+    }
+  },
+  "GetCSWeaponDataFromKey": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 57 48 83 EC ? 33 FF 4C 8B CA 8B D9",
+      "linux": "55 31 D2 48 89 E5 41 57 41 56 41 55 41 54 41 89 FC"
+    }
+  },
+  "CCSPlayer_ItemServices_GiveNamedItem": {
+    "offsets": {
+      "windows": 23,
+      "linux": 24
+    },
+    "vtable": {
+      "class": "CCSPlayer_ItemServices",
+      "library": "server",
+      "linux": {
+        "window": [
+          "cf542668f1e41480",
+          "9693b8238eb2ffdd",
+          "b831949b3c79073a"
+        ],
+        "uniqueNearby": false,
+        "size": 29
+      }
+    }
+  },
+  "CCSPlayer_ItemServices_DropActivePlayerWeapon": {
+    "offsets": {
+      "windows": 26,
+      "linux": 27
+    },
+    "vtable": {
+      "class": "CCSPlayer_ItemServices",
+      "library": "server",
+      "linux": {
+        "window": [
+          "9693b8238eb2ffdd",
+          "bfd1b33c47ec7fc3",
+          "6deff071c505d03c"
+        ],
+        "uniqueNearby": true,
+        "size": 29
+      }
+    }
+  },
+  "CCSPlayer_ItemServices_RemoveWeapons": {
+    "offsets": {
+      "windows": 27,
+      "linux": 28
+    },
+    "vtable": {
+      "class": "CCSPlayer_ItemServices",
+      "library": "server",
+      "linux": {
+        "window": [
+          "bfd1b33c47ec7fc3",
+          "6deff071c505d03c",
+          null
+        ],
+        "uniqueNearby": true,
+        "size": 29
+      }
+    }
+  },
+  "CGameSceneNode_GetSkeletonInstance": {
+    "offsets": {
+      "windows": 12,
+      "linux": 13
+    },
+    "vtable": {
+      "class": "CGameSceneNode",
+      "library": "server",
+      "linux": {
+        "window": [
+          "4ae19ca9be0cead6",
+          "dc3e8eb9a1a8f4c4",
+          "dc3e8eb9a1a8f4c4"
+        ],
+        "uniqueNearby": false,
+        "size": 32
+      }
+    }
+  },
+  "CCSGameRules_TerminateRound": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 8B C4 4C 89 48 ? 48 89 48 ? 55 41 54",
+      "linux": "55 48 89 E5 41 57 41 56 49 89 FE 41 55 41 54 53 48 81 EC ? ? ? ? 48 8D 05 ? ? ? ? F3 0F 11 85 ? ? ? ? 89 B5"
+    }
+  },
+  "CCSGameRules_FindPickerEntity": {
+    "offsets": {
+      "windows": 25,
+      "linux": 26
+    },
+    "vtable": {
+      "class": "CCSGameRules",
+      "library": "server",
+      "linux": {
+        "window": [
+          "082fe507b4e9d81d",
+          "d2379802d83542b2",
+          "ab817d4b9111e8f9"
+        ],
+        "uniqueNearby": true,
+        "size": 131
+      }
+    }
+  },
+  "CTakeDamageInfo_HitGroup": {
+    "offsets": {
+      "windows": 104,
+      "linux": 104
+    }
+  },
+  "UTIL_CreateEntityByName": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 83 EC ? C6 44 24 ? ? 4C 8B C1",
+      "linux": "48 8D 05 ? ? ? ? 55 48 89 FA"
+    }
+  },
+  "CBaseEntity_DispatchSpawn": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 57 48 83 EC ? 48 8B DA 48 8B F9 48 85 C9 0F 84 ? ? ? ? 48 85 D2",
+      "linux": "48 85 FF 74 ? 55 48 89 E5 41 55 41 54 49 89 FC"
+    }
+  },
+  "CBaseEntity_EmitSoundFilter": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 53 48 83 EC ? 4C 89 4C 24 ? 48 8B D9 45 8B C8",
+      "linux": "55 48 89 E5 53 48 89 FB 48 83 EC ? E8 ? ? ? ? 48 89 D8 48 8B 5D ? C9 C3 CC CC CC CC CC CC 48 B8"
+    }
+  },
+  "CEntityInstance_AcceptInput": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 48 89 6C 24 ? 56 57 41 56 48 81 EC ? ? ? ? 4D 8B F0 48 8B F1",
+      "linux": "55 48 89 E5 41 57 49 89 FF 41 56 48 8D BD ? ? ? ? 41 55 4C 8D AD"
+    }
+  },
+  "CBaseEntity_IsPlayerPawn": {
+    "offsets": {
+      "windows": 171,
+      "linux": 170
+    },
+    "vtable": {
+      "class": "CCSPlayerPawn",
+      "library": "server",
+      "linux": {
+        "window": [
+          "e60b0927a1d9a827",
+          "8c8ea0db4cba3598",
+          "dc3e8eb9a1a8f4c4"
+        ],
+        "uniqueNearby": false,
+        "size": 416
+      }
+    }
+  },
+  "CEntitySystem_AddEntityIOEvent": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 49 8B F1 48 8B F9",
+      "linux": "55 48 89 E5 41 55 49 89 CD 41 54 49 89 FC 53 BB"
+    }
+  },
+  "LegacyGameEventListener": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 8B 15 ? ? ? ? 48 85 D2 74 ? 85 C9",
+      "linux": "48 8B 05 ? ? ? ? 48 85 C0 74 ? 83 FF ? 77 ? 48 63 FF 48 C1 E7 ? 48 8D 44 38"
+    }
+  },
+  "CBasePlayerPawn_CommitSuicide": {
+    "offsets": {
+      "windows": 387,
+      "linux": 387
+    },
+    "vtable": {
+      "class": "CBasePlayerPawn",
+      "library": "server",
+      "linux": {
+        "window": [
+          "94fb8c66f9cd9341",
+          "db8bada8adf78b97",
+          "96b8b13a907b19f6"
+        ],
+        "uniqueNearby": true,
+        "size": 401
+      }
+    }
+  },
+  "CBasePlayerPawn_RemovePlayerItem": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 85 D2 0F 84 ? ? ? ? 48 89 5C 24 ? 57 48 83 EC ? 48 8B DA 48 8B F9 E8",
+      "linux": "55 48 89 E5 41 54 49 89 FC 53 48 89 F3 E8 ? ? ? ? 48 39 C3"
+    }
+  },
+  "CBaseEntity_Teleport": {
+    "offsets": {
+      "windows": 165,
+      "linux": 164
+    },
+    "vtable": {
+      "class": "CBaseEntity",
+      "library": "server",
+      "linux": {
+        "window": [
+          "082fe507b4e9d81d",
+          "266cb1e2baaff18b",
+          "32559f3a773744cf"
+        ],
+        "uniqueNearby": true,
+        "size": 239
+      }
+    }
+  },
+  "CBaseEntity_TakeDamageOld": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 55 53 56 57 41 54 48 8D 6C 24 ? 48 81 EC ? ? ? ? 4D 8B E0",
+      "linux": "55 66 0F EF C0 48 89 E5 41 57 41 56 41 55 49 89 FD 31 FF"
+    }
+  },
+  "CBaseTrigger_StartTouch": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 57 41 56 48 83 EC ? 48 8B 01",
+      "linux": "55 48 89 E5 41 56 41 55 49 89 FD 41 54 49 89 F4 53 BB"
+    }
+  },
+  "CBaseTrigger_EndTouch": {
+    "signatures": {
+      "library": "server",
+      "windows": "40 53 41 55 48 83 EC ? 83 BA",
+      "linux": "55 BA ? ? ? ? 48 89 E5 41 57 41 56 41 55 49 89 F5 41 54 49 89 FC"
+    }
+  },
+  "GameEntitySystem": {
+    "offsets": {
+      "windows": 88,
+      "linux": 80
+    }
+  },
+  "GameEventManager": {
+    "offsets": {
+      "windows": 93,
+      "linux": 93
+    }
+  },
+  "CEntityIOOutput_FireOutputInternal": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 8B C4 48 89 58 ? 48 89 70 ? 48 89 48 ? 55",
+      "linux": "55 48 89 E5 41 57 49 89 FF 41 56 41 55 41 54 49 89 D4 53 48 89 F3 48 81 EC ? ? ? ? 48 8D 05"
+    }
+  },
+  "IGameSystem_InitAllSystems_pFirst": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 8B 1D ? ? ? ? 48 85 DB 0F 84 ? ? ? ? BD",
+      "linux": "4C 8B 35 ? ? ? ? 4D 85 F6 75 ? E9"
+    }
+  },
+  "CEntityResourceManifest_AddResource": {
+    "offsets": {
+      "windows": 2,
+      "linux": 0
+    }
+  },
+  "CheckTransmitPlayerSlot": {
+    "offsets": {
+      "windows": 576,
+      "linux": 576
+    }
+  },
+  "NetworkStateChanged": {
+    "signatures": {
+      "library": "server",
+      "windows": "4C 8B C2 48 8B D1 48 8B 09",
+      "linux": "48 8B 07 48 85 C0 74 ? 48 8B 50"
+    }
+  },
+  "SetStateChanged": {
+    "offsets": {
+      "windows": 28,
+      "linux": 29
+    },
+    "vtable": {
+      "class": "CBaseEntity",
+      "library": "server",
+      "linux": {
+        "window": [
+          "8c8ea0db4cba3598",
+          "72ce7e6ced38b240",
+          "88c9453a35c67898"
+        ],
+        "uniqueNearby": true,
+        "size": 239
+      }
+    }
+  },
+  "ISource2GameEntities::CheckTransmit": {
+    "offsets": {
+      "windows": 12,
+      "linux": 13
+    },
+    "vtable": {
+      "class": "CSource2GameEntities",
+      "library": "server",
+      "linux": {
+        "window": [
+          "00a9c3604d98e96e",
+          "0cb024786d7cb86a",
+          "51e357d4ba08b56d"
+        ],
+        "uniqueNearby": true,
+        "size": 21
+      }
+    }
+  },
+  "Host_Say": {
+    "signatures": {
+      "library": "server",
+      "windows": "44 89 4C 24 ? 44 88 44 24",
+      "linux": "55 48 89 E5 41 57 49 89 F7 41 56 41 55 41 89 D5"
+    }
+  },
+  "CCSNavArea_IsValidNavMesh": {
+    "signatures": {
+      "library": "server",
+      "windows": "48 83 3D 90 39 56 01 00 0F 95 C0 C3",
+      "linux": "48 8D 05 ? ? ? ? 48 83 38 ? 0F 95 C0 C3"
+    }
+  },
+  "ISource2Server::GameFrame": {
+    "offsets": {
+      "linux": 20
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "1daf3b605a48b612",
+          "8573f973ef825f3f",
+          "dc3e8eb9a1a8f4c4"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::PreWorldUpdate": {
+    "offsets": {
+      "linux": 16
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "b20db4b1b8d0207c",
+          "583e27fa25243677",
+          "ddf98d2f8dadfc53"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::ServerHibernationUpdate": {
+    "offsets": {
+      "linux": 23
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "082fe507b4e9d81d",
+          "197e441f627935d4",
+          "dc3e8eb9a1a8f4c4"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::IsPaused": {
+    "offsets": {
+      "linux": 32
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "f6b990b719007865",
+          "dc80d3b495cc4ffa",
+          "3e43fca5b7e38146"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::GameServerSteamAPIActivated": {
+    "offsets": {
+      "linux": 42
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "082fe507b4e9d81d",
+          "df017fc1acc527db",
+          "0d1eb032363eb9af"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::GameServerSteamAPIDeactivated": {
+    "offsets": {
+      "linux": 43
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "df017fc1acc527db",
+          "0d1eb032363eb9af",
+          "e73a2da93b478fdd"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::OnHostNameChanged": {
+    "offsets": {
+      "linux": 44
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "0d1eb032363eb9af",
+          "e73a2da93b478fdd",
+          "dea434b79d9f7a5e"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::PreFatalShutdown": {
+    "offsets": {
+      "linux": 45
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "e73a2da93b478fdd",
+          "dea434b79d9f7a5e",
+          "1b9385a7d1a78034"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::UpdateWhenNotInGame": {
+    "offsets": {
+      "linux": 46
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "dea434b79d9f7a5e",
+          "1b9385a7d1a78034",
+          "dc3e8eb9a1a8f4c4"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "ISource2Server::GetEconItemSystem": {
+    "offsets": {
+      "linux": 47
+    },
+    "vtable": {
+      "class": "CSource2Server",
+      "library": "server",
+      "linux": {
+        "window": [
+          "1b9385a7d1a78034",
+          "dc3e8eb9a1a8f4c4",
+          "11e12bb585e2924f"
+        ],
+        "uniqueNearby": true,
+        "size": 105
+      }
+    }
+  },
+  "IServerGameClients::ClientConnect": {
+    "offsets": {
+      "linux": 12
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "4d5c43e2e916cc48",
+          "208eed64076ceb23",
+          "30675a24621abb16"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IServerGameClients::ClientPutInServer": {
+    "offsets": {
+      "linux": 13
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "208eed64076ceb23",
+          "30675a24621abb16",
+          "1e28b2f430b4d108"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IServerGameClients::ClientDisconnect": {
+    "offsets": {
+      "linux": 16
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "fd9db3d3fed75247",
+          "08348b31f6cd632e",
+          "a00b3b1fa27ffbd8"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IServerGameClients::ClientCommand": {
+    "offsets": {
+      "linux": 17
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "08348b31f6cd632e",
+          "a00b3b1fa27ffbd8",
+          "422f6af6d1252adb"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IServerGameClients::ClientVoice": {
+    "offsets": {
+      "linux": 27
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "65220729779005ec",
+          "81e088b52d912e47",
+          "0c8366d1b83a2527"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IServerGameClients::ClientSvcUserMessage": {
+    "offsets": {
+      "linux": 38
+    },
+    "vtable": {
+      "class": "CSource2GameClients",
+      "library": "server",
+      "linux": {
+        "window": [
+          "6926706b30a364f2",
+          "5ec98b59d6f95cd3",
+          "fb440b10c5ab00c4"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::FindConVar": {
+    "offsets": {
+      "linux": 11
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "8c8ea0db4cba3598",
+          "2bb5730ab3d8730f",
+          "4451fe08ff2967ce"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::CallChangeCallback": {
+    "offsets": {
+      "linux": 14
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "a296b97f6424883e",
+          "dd839dec8befc5b3",
+          "54759f176673594e"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::CallFilterCallback": {
+    "offsets": {
+      "linux": 16
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "54759f176673594e",
+          "31d492dddcf3d75f",
+          "a9ed15ec41b8f1b3"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::FindConCommand": {
+    "offsets": {
+      "linux": 17
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "31d492dddcf3d75f",
+          "a9ed15ec41b8f1b3",
+          "9f7e8114c7cee38f"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::DispatchConCommand": {
+    "offsets": {
+      "linux": 20
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "33c546e54ad0d960",
+          "cca3327c0b5a8476",
+          "613acff8af6aa3ed"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::InstallGlobalChangeCallback": {
+    "offsets": {
+      "linux": 21
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "cca3327c0b5a8476",
+          "613acff8af6aa3ed",
+          "d269f434c1e9d94c"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::RemoveGlobalChangeCallback": {
+    "offsets": {
+      "linux": 22
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "613acff8af6aa3ed",
+          "d269f434c1e9d94c",
+          "b61faafc8e27ee3b"
+        ],
+        "uniqueNearby": false,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::CallGlobalChangeCallbacks": {
+    "offsets": {
+      "linux": 23
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "d269f434c1e9d94c",
+          "b61faafc8e27ee3b",
+          "d5675913a056f28e"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::GetCharacterSet": {
+    "offsets": {
+      "linux": 32
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "6fad63c8ab1ce435",
+          "5a5d213d60677a32",
+          "07544f79f6e53fa4"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::RegisterConVar": {
+    "offsets": {
+      "linux": 38
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "c1e7736e17dfd8d3",
+          "6ff006be4c450e95",
+          "1a11c7e48abf78db"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::UnregisterConVarCallbacks": {
+    "offsets": {
+      "linux": 39
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "6ff006be4c450e95",
+          "1a11c7e48abf78db",
+          "f1a3e2308a32c628"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::GetConVarData": {
+    "offsets": {
+      "linux": 41
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "f1a3e2308a32c628",
+          "c423b338fac2a896",
+          "e548c34ccac6a7d0"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::RegisterConCommand": {
+    "offsets": {
+      "linux": 42
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "c423b338fac2a896",
+          "e548c34ccac6a7d0",
+          "e9c24e2faed92deb"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::UnregisterConCommandCallbacks": {
+    "offsets": {
+      "linux": 43
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "e548c34ccac6a7d0",
+          "e9c24e2faed92deb",
+          "f91f9de1a14d3e6f"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::GetConCommandData": {
+    "offsets": {
+      "linux": 44
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "e9c24e2faed92deb",
+          "f91f9de1a14d3e6f",
+          "d1c11506bffa2b17"
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "ICvar::QueueThreadSetValue": {
+    "offsets": {
+      "linux": 45
+    },
+    "vtable": {
+      "class": "CCvar",
+      "library": "tier0",
+      "linux": {
+        "window": [
+          "f91f9de1a14d3e6f",
+          "d1c11506bffa2b17",
+          null
+        ],
+        "uniqueNearby": true,
+        "size": 46
+      }
+    }
+  },
+  "IVEngineServer2::SetClientListening": {
+    "offsets": {
+      "linux": 92
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "dc7bcee80662a56b",
+          "3f832944fdb2ced3",
+          "c9d009c1c86cd178"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::ServerCommand": {
+    "offsets": {
+      "linux": 45
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "705ac0392062d0da",
+          "d1a34484da92be2b",
+          "993cd95a9822df5e"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::IsMapValid": {
+    "offsets": {
+      "linux": 33
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "6f76dc236217eff7",
+          "0c7025d3071ef4d1",
+          "90f769c9959c9bfb"
+        ],
+        "uniqueNearby": false,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::PrecacheGeneric": {
+    "offsets": {
+      "linux": 37
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "487636fa06e74db0",
+          "0327604adcc996e7",
+          "fd94c82aa8567ba7"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::GetPlayerUserId": {
+    "offsets": {
+      "linux": 39
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "fd94c82aa8567ba7",
+          "8a9449fffd609d47",
+          "8a9449fffd609d47"
+        ],
+        "uniqueNearby": false,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::ClientPrintf": {
+    "offsets": {
+      "linux": 47
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "993cd95a9822df5e",
+          "011ddc9f8eaa6152",
+          "ae31dfdf8133e79e"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::GetClientConVarValue": {
+    "offsets": {
+      "linux": 53
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "dbdf053740994358",
+          "6138ff10264bed4e",
+          "0fca81f1217c37fa"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::SetFakeClientConVarValue": {
+    "offsets": {
+      "linux": 77
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "b0dcb1cdc2a4dee1",
+          "6f038cc439f08c47",
+          "267a60ffd2d66030"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::ClientCommand": {
+    "offsets": {
+      "linux": 46
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "d1a34484da92be2b",
+          "993cd95a9822df5e",
+          "011ddc9f8eaa6152"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::DisconnectClient": {
+    "offsets": {
+      "linux": 88
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "98219e885c9c4950",
+          "d009a51ca0cf163b",
+          "05606b38d6616afe"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::IsClientFullyAuthenticated": {
+    "offsets": {
+      "linux": 75
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "f9a4e331cdd955f9",
+          "f95eaadad9ba97b2",
+          "b0dcb1cdc2a4dee1"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IVEngineServer2::GetClientSteamID": {
+    "offsets": {
+      "linux": 70
+    },
+    "vtable": {
+      "class": "CEngineServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "90f769c9959c9bfb",
+          "ef7c576e501eade2",
+          "2a4b59d352f5d5b4"
+        ],
+        "uniqueNearby": true,
+        "size": 123
+      }
+    }
+  },
+  "IGameEventManager2::LoadEventsFromFile": {
+    "offsets": {
+      "linux": 2
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "4c1969889b06efcb",
+          "fffa5c090f6e6ccf",
+          "7dc4b168b2778290"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::AddListener": {
+    "offsets": {
+      "linux": 4
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "7dc4b168b2778290",
+          "8a4b12fb94aecd0d",
+          "0372c01249de5019"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::FindListener": {
+    "offsets": {
+      "linux": 5
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "8a4b12fb94aecd0d",
+          "0372c01249de5019",
+          "09a42fe7fb779ff3"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::RemoveListener": {
+    "offsets": {
+      "linux": 6
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "0372c01249de5019",
+          "09a42fe7fb779ff3",
+          "878a822908b0c27a"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::CreateEvent": {
+    "offsets": {
+      "linux": 7
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "09a42fe7fb779ff3",
+          "878a822908b0c27a",
+          "e3790165e6bf1695"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::FireEvent": {
+    "offsets": {
+      "linux": 8
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "878a822908b0c27a",
+          "e3790165e6bf1695",
+          "f98decce9427247e"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventManager2::FreeEvent": {
+    "offsets": {
+      "linux": 11
+    },
+    "vtable": {
+      "class": "CGameEventManager",
+      "library": "server",
+      "linux": {
+        "window": [
+          "5ef8f4f93dbdddea",
+          "dbf7a91a88f2636b",
+          "a62be849fff78660"
+        ],
+        "uniqueNearby": true,
+        "size": 17
+      }
+    }
+  },
+  "IGameEventSystem::PostEventAbstract": {
+    "offsets": {
+      "linux": 15
+    },
+    "vtable": {
+      "class": "CGameEventSystem",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "37c446014ae98f5d",
+          "d2b8d77c76dba448",
+          "f989637dc9d898a6"
+        ],
+        "uniqueNearby": true,
+        "size": 21
+      }
+    }
+  },
+  "IGameEventSystem::PostEventAbstract_Filter": {
+    "offsets": {
+      "linux": 16
+    },
+    "vtable": {
+      "class": "CGameEventSystem",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "d2b8d77c76dba448",
+          "f989637dc9d898a6",
+          "ecd06ab571417419"
+        ],
+        "uniqueNearby": true,
+        "size": 21
+      }
+    }
+  },
+  "INetworkServerService::GetIGameServer": {
+    "offsets": {
+      "linux": 24
+    },
+    "vtable": {
+      "class": "CNetworkServerService",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "4c1969889b06efcb",
+          "634b56de9249008c",
+          "89ceba1f4db0ec0e"
+        ],
+        "uniqueNearby": true,
+        "size": 53
+      }
+    }
+  },
+  "INetworkServerService::StartupServer": {
+    "offsets": {
+      "linux": 27
+    },
+    "vtable": {
+      "class": "CNetworkServerService",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "1471696fb0b01962",
+          "a8458dd6250be866",
+          "8b6228a966355370"
+        ],
+        "uniqueNearby": true,
+        "size": 53
+      }
+    }
+  },
+  "INetworkGameServer::GetGlobals": {
+    "offsets": {
+      "linux": 7
+    },
+    "vtable": {
+      "class": "CNetworkGameServer",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "3e6f9d52906a3a9d",
+          "01f5b2b532433417",
+          "73732c6cdce84808"
+        ],
+        "uniqueNearby": true,
+        "size": 90
+      }
+    }
+  },
+  "IEngineServiceMgr::RegisterLoopMode": {
+    "offsets": {
+      "linux": 13
+    },
+    "vtable": {
+      "class": "CEngineServiceMgr",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "b99755dc10649ce2",
+          "0fc4cb7da79ba5ea",
+          "a9e3a86ee65b1eaa"
+        ],
+        "uniqueNearby": true,
+        "size": 61
+      }
+    }
+  },
+  "IEngineServiceMgr::FindService": {
+    "offsets": {
+      "linux": 17
+    },
+    "vtable": {
+      "class": "CEngineServiceMgr",
+      "library": "engine",
+      "linux": {
+        "window": [
+          "4679536fbf423601",
+          "5e3212e2286968b4",
+          "972e971c1fdaf40e"
+        ],
+        "uniqueNearby": true,
+        "size": 61
+      }
+    }
+  },
+  "INetworkMessages::FindNetworkMessagePartial": {
+    "offsets": {
+      "linux": 10
+    },
+    "vtable": {
+      "class": "CNetworkMessages",
+      "library": "networksystem"
+    }
+  },
+  "INetworkMessages::FindNetworkMessageById": {
+    "offsets": {
+      "linux": 27
+    },
+    "vtable": {
+      "class": "CNetworkMessages",
+      "library": "networksystem"
+    }
+  },
+  "CSchemaSystem::GlobalTypeScope": {
+    "offsets": {
+      "linux": 11
+    },
+    "vtable": {
+      "class": "CSchemaSystem",
+      "library": "schemasystem"
+    }
+  },
+  "CSchemaSystem::FindTypeScopeForModule": {
+    "offsets": {
+      "linux": 13
+    },
+    "vtable": {
+      "class": "CSchemaSystem",
+      "library": "schemasystem"
+    }
+  }
+}
