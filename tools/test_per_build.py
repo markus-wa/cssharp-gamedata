@@ -489,6 +489,13 @@ exit 1
         branches = git(self.data, "branch", "--format=%(refname:short)").split()
         self.assertEqual(sorted(branches), ["ci/build-200", "ci/build-300", "main"])
 
+    def test_the_proposal_is_committed_unsigned_even_when_git_config_asks_to_sign(self):
+        git(self.data, "config", "commit.gpgsign", "true")
+        git(self.data, "config", "gpg.program", "false")  # any signing attempt fails the commit
+        self.mark("2.0.0", "200", "2.0.0")
+        self.assertEqual(per_build.scan(self.config), 0)
+        self.assertIn("ci/build-200", git(self.data, "branch", "--format=%(refname:short)").split())
+
     def test_with_a_git_remote_the_branch_is_pushed_and_gh_opens_the_labelled_pr(self):
         remote = self.dir / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
