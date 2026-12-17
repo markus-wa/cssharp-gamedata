@@ -19,7 +19,8 @@ def propose(root, branch, title, body, labels=()):
     so."""
     git(root, "switch", "-q", "-c", branch)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "--cleanup=verbatim", "-m", f"{title}\n\n{body}")  # the payload, byte for byte
+    # unsigned: runs unattended (CI per build's timer), where a signing key prompts for its PIN; a human reviews the PR
+    git(root, "-c", "commit.gpgsign=false", "commit", "-q", "--cleanup=verbatim", "-m", f"{title}\n\n{body}")  # the payload, byte for byte
     git(root, "checkout", "-q", "-")  # not `switch -`: HEAD may have been detached
     if not git(root, "remote").strip():
         print(f"{branch}: committed; no git remote, skipped gh pr create")
