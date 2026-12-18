@@ -1,0 +1,7 @@
+Bindings for build <build>: all 127 resolved, 4 unverified, 7 pending self-test
+Engine Features for build <build>: all 77 available
+  Gamedata: bundled gamedata.json
+  4 Slot Binding(s) unverified (no Vtable Check on this platform or no fingerprint window in Gamedata): CSchemaSystem::FindTypeScopeForModule, CSchemaSystem::GlobalTypeScope, INetworkMessages::FindNetworkMessageById, INetworkMessages::FindNetworkMessagePartial
+  5 Layout Binding(s) pending their self-test, which runs once the game does: sizeof(CEntityIdentity), CEntityIdentity::m_EHandle, CGlobalVars, CPlayerPawnComponent::m_pPawn, CBaseEntity::m_nSubclassID.m_pVData
+
+Failed native tests:
